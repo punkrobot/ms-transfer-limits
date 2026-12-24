@@ -32,14 +32,22 @@ if [ -n "$hits" ]; then
   fail "Uso prohibido de interpoladores de Commons Text" "$hits"
 fi
 
-# Commons Text: todo StringSubstitutor debe desactivar la sustitucion recursiva en valores.
+# Commons Text: quien use StringSubstitutor debe crearlo endurecido, con los dos ajustes que
+# exige CLAUDE.md. Los metodos estaticos (StringSubstitutor.replace, replaceSystemProperties)
+# construyen uno por dentro sin esos ajustes, por eso tambien se prohiben.
 while IFS= read -r file; do
   [ -z "$file" ] && continue
-  if ! grep -q 'setDisableSubstitutionInValues(true)' "$file"; then
-    fail "StringSubstitutor sin setDisableSubstitutionInValues(true)" "$file"
+  for setter in 'setDisableSubstitutionInValues(true)' 'setEnableUndefinedVariableException(true)'; do
+    if ! grep -qF "$setter" "$file"; then
+      fail "StringSubstitutor sin $setter" "$file"
+    fi
+  done
+  hits="$(grep -nE 'StringSubstitutor\.replace(SystemProperties)?\(' "$file" || true)"
+  if [ -n "$hits" ]; then
+    fail "Metodo estatico de StringSubstitutor, que no aplica el endurecimiento" "$file:$hits"
   fi
 done <<EOF
-$(grep -rlE 'new StringSubstitutor' "$MAIN_SRC" 2>/dev/null || true)
+$(grep -rlF 'StringSubstitutor' "$MAIN_SRC" 2>/dev/null || true)
 EOF
 
 # Secretos evidentes en archivos versionados o por versionar.

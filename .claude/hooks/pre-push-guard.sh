@@ -5,8 +5,12 @@
 # hook impide que el agente se salte esa barrera y exige la aprobacion del revisor:
 #
 #   1. Sale de inmediato si el comando no es un git push.
-#   2. Bloquea --no-verify, pushes forzados y cualquier cambio de core.hooksPath.
+#   2. Bloquea --no-verify, pushes forzados, cambios de core.hooksPath y alias de git que
+#      puedan esconder un push.
 #   3. Exige core.hooksPath=.githooks, arbol limpio y sello del revisor para HEAD.
+#
+# Que refs se empujan no se ve desde aqui: eso lo valida el pre-push nativo, que recibe la
+# lista real de Git.
 #
 # Bloquea con exit 2 y explica en stderr el siguiente paso. El analisis del comando es de
 # mejor esfuerzo; por eso la garantia final es el pre-push nativo y no este hook.
@@ -120,14 +124,19 @@ def analyze(tokens, depth=0):
             j += 1
         else:
             break
+    # Un alias definido en linea puede esconder un push: git -c alias.x="push --no-verify" x
+    if any(re.match(r"(?i)^alias\.", opt) for opt in global_opts):
+        found.append("BYPASS:alias de git definido en linea")
     if j >= len(rest):
         return
     subcommand, args = rest[j], rest[j + 1:]
 
     if subcommand == "config":
-        joined = " ".join(args)
-        if "hookspath" in joined.lower() and not (args and args[-1] == ".githooks"):
+        joined = " ".join(args).lower()
+        if "hookspath" in joined and not (args and args[-1] == ".githooks"):
             found.append("BYPASS:cambio de core.hooksPath")
+        if any(re.match(r"^alias\.", arg.lower()) for arg in args):
+            found.append("BYPASS:definicion de un alias de git")
         return
     if subcommand != "push":
         return

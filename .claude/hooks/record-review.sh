@@ -67,12 +67,21 @@ agent="$(printf '%s\n' "$parsed" | sed -n '2p')"
 decision="$(printf '%s\n' "$parsed" | sed -n '3p')"
 decision="${decision:-NONE}"
 
-# El matcher ya filtra por tipo de agente; esto es una segunda comprobacion.
+head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
+
+# El matcher ya filtra por tipo de agente; esto es una segunda comprobacion que no depende
+# de el. Otro subagente no toca el sello. Un payload sin tipo de agente no permite saber
+# quien aprobo, asi que se trata como no aprobado.
 if [ -n "$agent" ] && [ "$agent" != "security-quality-reviewer" ]; then
   exit 0
 fi
+if [ -z "$agent" ]; then
+  rm -f "$stamp"
+  printf '%s decision=%s head=%s accion="sello borrado: payload sin agent_type" campos=%s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$decision" "${head_sha:0:12}" "${fields:-sin-datos}" >>"$log"
+  exit 0
+fi
 
-head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 action="sello borrado"
 
 if [ "$decision" = "APPROVE" ] && [ -n "$head_sha" ]; then

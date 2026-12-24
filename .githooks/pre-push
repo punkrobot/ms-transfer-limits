@@ -5,9 +5,10 @@
 #   git config core.hooksPath .githooks      (Claude Code lo hace solo al iniciar sesion)
 #
 #   1. Exige arbol limpio: lo verificado debe ser exactamente lo que se empuja.
-#   2. Si el push lo lanza Claude Code (CLAUDECODE=1), exige ademas el sello del revisor
+#   2. Solo permite empujar HEAD: rechaza otras ramas, otros commits y borrados remotos.
+#   3. Si el push lo lanza Claude Code (CLAUDECODE=1), exige ademas el sello del revisor
 #      para HEAD, aunque el comando haya esquivado el hook PreToolUse.
-#   3. Corre scripts/quality-gate.sh.
+#   4. Corre scripts/quality-gate.sh.
 set -uo pipefail
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -24,16 +25,34 @@ if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
   reject "Hay cambios sin commit." "haz commit o guarda los cambios antes de empujar."
 fi
 
+head_sha="$(git rev-parse HEAD)"
+
+# Git entrega por stdin una linea por ref: <ref local> <sha local> <ref remota> <sha remota>.
+# El gate y el revisor solo verificaron HEAD, asi que es lo unico que se permite empujar.
+# Sin esto, "git push origin otra-rama" o "git push --all" subirian commits sin revisar.
+while read -r local_ref local_sha remote_ref _; do
+  [ -z "${local_ref:-}" ] && continue
+  if [[ "$local_sha" =~ ^0+$ ]]; then
+    reject "Este push borraria la ref remota $remote_ref." \
+      "esta barrera solo permite empujar el commit actual."
+  fi
+  # ^{commit} resuelve tambien los tags anotados al commit al que apuntan.
+  pushed_sha="$(git rev-parse --verify -q "${local_sha}^{commit}" 2>/dev/null || true)"
+  if [ "$pushed_sha" != "$head_sha" ]; then
+    reject "La ref $local_ref apunta a ${local_sha:0:12}, que no es el commit actual ${head_sha:0:12}." \
+      "empuja solo la rama actual: lo verificado es HEAD."
+  fi
+done
+
 if [ "${CLAUDECODE:-}" = "1" ]; then
   stamp="$(git rev-parse --git-path claude-review-approved)"
-  head_sha="$(git rev-parse HEAD)"
   if [ ! -f "$stamp" ] || [ "$(head -n 1 "$stamp" 2>/dev/null)" != "$head_sha" ]; then
     reject "El commit ${head_sha:0:12} no tiene la aprobacion del revisor." \
       "ejecuta /pre-push-review y vuelve a intentar el push."
   fi
 fi
 
-if ! ./scripts/quality-gate.sh; then
+if ! ./scripts/quality-gate.sh </dev/null; then
   reject "El quality gate fallo." "corrige lo indicado arriba y vuelve a intentar."
 fi
 exit 0

@@ -111,6 +111,7 @@ Verificadas contra los artefactos de 4.2.1. Es fácil escribir por costumbre la 
 
 Reglas del harness:
 
-- Nunca uses `--no-verify`, `--force` ni cambies `core.hooksPath`.
+- Nunca uses `--no-verify`, `--force`, alias de git para empujar, ni cambies `core.hooksPath`.
+- Solo se empuja `HEAD` de la rama actual: el `pre-push` rechaza otras ramas, otros commits y borrados remotos.
 - No escribas `.git/claude-review-approved` a mano: lo escribe el hook.
 - No debilites los hooks, el gate ni el umbral de cobertura para que algo pase. Si una barrera estorba, repórtalo.
