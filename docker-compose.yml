@@ -1,0 +1,67 @@
+name: ms-transfer-limits
+
+# Uso:
+#   docker compose up --build -d --wait             levanta base de datos, Jaeger y el servicio
+#   docker compose --profile smoke run --rm smoke   corre las pruebas de humo dentro de la red
+#   docker compose --profile smoke down -v          apaga todo y borra los datos
+#
+# Las credenciales de este archivo son solo para desarrollo local.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: transfer_limits
+      POSTGRES_USER: transfer_limits
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    # Sin puerto publicado: solo es accesible dentro de la red de Compose,
+    # asi no choca con un PostgreSQL local.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transfer_limits -d transfer_limits"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+
+  ms-transfer-limits:
+    build:
+      context: .
+      target: runtime
+    image: ms-transfer-limits:local
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/transfer_limits
+      DB_USERNAME: transfer_limits
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  smoke:
+    profiles: ["smoke"]
+    build:
+      context: ./scripts
+      dockerfile_inline: |
+        FROM alpine:3.24
+        RUN apk add --no-cache bash curl jq
+        COPY smoke-test.sh /smoke-test.sh
+        ENTRYPOINT ["bash", "/smoke-test.sh"]
+    environment:
+      BASE_URL: http://ms-transfer-limits:8080
+      JAEGER_URL: http://jaeger:16686
+    depends_on:
+      ms-transfer-limits:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

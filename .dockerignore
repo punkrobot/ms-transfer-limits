@@ -1,0 +1,6 @@
+# Lista de permitidos: al contexto de build solo entra lo necesario para compilar.
+*
+!mvnw
+!.mvn
+!pom.xml
+!src
