@@ -270,7 +270,8 @@ ms-transfer-limits/
 **Estado al cerrar la fase:**
 - Casos 1 y 2 comprobados. El caso 1 ocurrió además en vivo: el hook `PreToolUse` bloqueó un comando de prueba de la propia sesión porque contenía un `git push` sin aprobación.
 - Caso 3 comprobado invocando `.githooks/pre-push` directamente en un clon desechable, sin ejecutar ningún push.
-- Caso 4 comprobado solo con un veredicto simulado. **Pendiente la corrida real:** el subagente se carga al iniciar sesión, así que hay que abrir una sesión nueva, ejecutar `/pre-push-review` y revisar en `.git/claude-review.log` los campos reales del payload de `SubagentStop`.
+- Caso 4 comprobado con el subagente real, hasta antes del push: `/pre-push-review` terminó en `DECISION: APPROVE` y el hook `SubagentStop` escribió el sello para `HEAD`. El payload real trae `agent_type` y `last_assistant_message`, los dos campos que el hook usa.
+- Esa primera revisión dejó ocho hallazgos LOW. Se corrigieron los cinco del harness y del contrato: el `pre-push` nativo ahora valida las refs que Git le pasa y solo deja empujar `HEAD`; el guard bloquea alias de git que escondan un push; el sello se borra si el payload no identifica al agente; el gate exige los dos ajustes de `StringSubstitutor` y prohíbe sus métodos estáticos; y el esquema `Health` del contrato documenta `components`.
 - El guard quedó más estricto que lo planeado: también bloquea `--force-with-lease`, refspecs con `+`, abreviaturas como `--no-veri` y cualquier cambio de `core.hooksPath`.
 
 ---

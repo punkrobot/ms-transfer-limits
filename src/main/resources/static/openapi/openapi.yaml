@@ -37,4 +37,27 @@ components:
       properties:
         status:
           type: string
+          description: Estado agregado del servicio.
+          example: UP
+        components:
+          type: object
+          description: Estado de cada dependencia; incluye `db` para PostgreSQL.
+          additionalProperties:
+            $ref: "#/components/schemas/HealthComponent"
+          example:
+            db:
+              status: UP
+        groups:
+          type: array
+          description: Grupos de salud disponibles como subrutas.
+          items:
+            type: string
+          example: [liveness, readiness]
+    HealthComponent:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
           example: UP
