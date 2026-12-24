@@ -250,22 +250,28 @@ ms-transfer-limits/
 
 ### Fase 2 — Harness de Claude Code sobre el Esqueleto (~3.5 h)
 **Objetivo:** Blindar el repositorio con `CLAUDE.md`, skills, subagente y hooks verificados antes de implementar el dominio.
-- [ ] Escribir `CLAUDE.md` conciso (arquitectura, comandos silenciosos, invariantes permanentes de `Commons Text` seguro y concurrencia PostgreSQL, diferencias de Spring Boot 4 frente a Boot 3 que el modelo tiende a errar —starters modulares, Jackson 3, paquetes de test, confirmadas al crear el esqueleto— y flujo obligatorio: `/pre-push-review` antes de cada `git push`).
-- [ ] Crear los 4 skills operativos e imperativos en `.claude/skills/` (cada uno con `name`, `description` que indique cuándo aplica y sin `allowed-tools` que preaprueben `git push`):
-  - [ ] `implement-endpoint/SKILL.md`
-  - [ ] `close-coverage-gaps/SKILL.md`
-  - [ ] `run-smoke/SKILL.md`
-  - [ ] `pre-push-review/SKILL.md` (revisa y reporta; no escribe el sello ni ejecuta `git push`)
-- [ ] Crear subagente read-only `.claude/agents/security-quality-reviewer.md` (`tools: Read, Grep, Glob`, recibe la lista de archivos cambiados en el prompt, checklist Text4Shell / concurrencia / RFC 9457 / cobertura y tests con aserciones / secretos, y última línea de formato fijo `DECISION: APPROVE` o `DECISION: BLOCK`).
-- [ ] Crear hooks ejecutables (`chmod +x`):
-  - [ ] `.claude/hooks/session-start.sh`: activa `git config core.hooksPath .githooks`.
-  - [ ] `.claude/hooks/post-edit-format.sh`: formatea únicamente el archivo `.java` recién editado (`-DspotlessFiles=...`), ignorando otros tipos de archivo.
-  - [ ] `.claude/hooks/record-review.sh` (`SubagentStop`, matcher `security-quality-reviewer`): escribe el SHA de `HEAD` en `.git/claude-review-approved` solo si la última línea del subagente es `DECISION: APPROVE` y el árbol está limpio; en otro caso borra el sello. Confirmar primero los campos reales del payload imprimiéndolo a un log.
-  - [ ] `.claude/hooks/pre-push-guard.sh` (`PreToolUse`, sin Maven): fast-exit si no es `git push`; bloquea `--no-verify`, `--force` / `-f` y `-c core.hooksPath=...`; exige `core.hooksPath` activo, árbol limpio y sello del revisor para `HEAD`; bloquea con **`exit 2`** y un mensaje en `stderr` que indica el siguiente paso.
-  - [ ] `.githooks/pre-push`: barrera nativa de Git y único hook que ejecuta `./scripts/quality-gate.sh`; con `CLAUDECODE=1` exige además el sello del revisor.
-- [ ] Configurar `.claude/settings.json`: `permissions` (`ask` para `Bash(git push *)`; `deny` para las variantes con `--no-verify` y `--force`), `SessionStart`, `PreToolUse` con `timeout: 30`, `PostToolUse` y `SubagentStop` con matcher `security-quality-reviewer`.
+- [x] Escribir `CLAUDE.md` conciso (arquitectura, comandos silenciosos, invariantes permanentes de `Commons Text` seguro y concurrencia PostgreSQL, diferencias de Spring Boot 4 frente a Boot 3 que el modelo tiende a errar —starters modulares, Jackson 3, paquetes de test, confirmadas al crear el esqueleto— y flujo obligatorio: `/pre-push-review` antes de cada `git push`).
+- [x] Crear los 4 skills operativos e imperativos en `.claude/skills/` (cada uno con `name`, `description` que indique cuándo aplica y sin `allowed-tools` que preaprueben `git push`):
+  - [x] `implement-endpoint/SKILL.md`
+  - [x] `close-coverage-gaps/SKILL.md`
+  - [x] `run-smoke/SKILL.md`
+  - [x] `pre-push-review/SKILL.md` (revisa y reporta; no escribe el sello ni ejecuta `git push`)
+- [x] Crear subagente read-only `.claude/agents/security-quality-reviewer.md` (`tools: Read, Grep, Glob`, recibe la lista de archivos cambiados en el prompt, checklist Text4Shell / concurrencia / RFC 9457 / cobertura y tests con aserciones / secretos, y última línea de formato fijo `DECISION: APPROVE` o `DECISION: BLOCK`).
+- [x] Crear hooks ejecutables (`chmod +x`):
+  - [x] `.claude/hooks/session-start.sh`: activa `git config core.hooksPath .githooks`.
+  - [x] `.claude/hooks/post-edit-format.sh`: formatea únicamente el archivo `.java` recién editado (`-DspotlessFiles=...`), ignorando otros tipos de archivo.
+  - [x] `.claude/hooks/record-review.sh` (`SubagentStop`, matcher `security-quality-reviewer`): escribe el SHA de `HEAD` en `.git/claude-review-approved` solo si la última línea del subagente es `DECISION: APPROVE` y el árbol está limpio; en otro caso borra el sello. Confirmar primero los campos reales del payload imprimiéndolo a un log.
+  - [x] `.claude/hooks/pre-push-guard.sh` (`PreToolUse`, sin Maven): fast-exit si no es `git push`; bloquea `--no-verify`, `--force` / `-f` y `-c core.hooksPath=...`; exige `core.hooksPath` activo, árbol limpio y sello del revisor para `HEAD`; bloquea con **`exit 2`** y un mensaje en `stderr` que indica el siguiente paso.
+  - [x] `.githooks/pre-push`: barrera nativa de Git y único hook que ejecuta `./scripts/quality-gate.sh`; con `CLAUDECODE=1` exige además el sello del revisor.
+- [x] Configurar `.claude/settings.json`: `permissions` (`ask` para `Bash(git push *)`; `deny` para las variantes con `--no-verify` y `--force`), `SessionStart`, `PreToolUse` con `timeout: 30`, `PostToolUse` y `SubagentStop` con matcher `security-quality-reviewer`.
 
 **Criterio de salida:** Evidencia registrada de cuatro casos: (1) `pre-push-guard.sh` devuelve `exit 2` sin sello del revisor; (2) devuelve `exit 2` ante `--no-verify`; (3) `.githooks/pre-push` rechaza el push con un fallo de formato; (4) tras `/pre-push-review` con `DECISION: APPROVE`, el sello aparece y el push pasa.
+
+**Estado al cerrar la fase:**
+- Casos 1 y 2 comprobados. El caso 1 ocurrió además en vivo: el hook `PreToolUse` bloqueó un comando de prueba de la propia sesión porque contenía un `git push` sin aprobación.
+- Caso 3 comprobado invocando `.githooks/pre-push` directamente en un clon desechable, sin ejecutar ningún push.
+- Caso 4 comprobado solo con un veredicto simulado. **Pendiente la corrida real:** el subagente se carga al iniciar sesión, así que hay que abrir una sesión nueva, ejecutar `/pre-push-review` y revisar en `.git/claude-review.log` los campos reales del payload de `SubagentStop`.
+- El guard quedó más estricto que lo planeado: también bloquea `--force-with-lease`, refspecs con `+`, abreviaturas como `--no-veri` y cualquier cambio de `core.hooksPath`.
 
 ---
 
