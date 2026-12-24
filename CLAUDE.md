@@ -29,7 +29,24 @@ com.transferlimits
 └── infrastructure/  config/, persistence/ (entidades y repositorios JPA), web/ (controladores y errores)
 ```
 
-Las dependencias apuntan hacia adentro: `infrastructure` conoce a `application` y `domain`, nunca al revés. Los controladores no contienen reglas de negocio ni llaman a repositorios.
+Es una arquitectura por capas simples: `web → application → persistence`, y todas pueden usar `domain`. El servicio usa los repositorios JPA directamente; no hay puertos ni adaptadores. La evolución recomendada (puertos y ArchUnit) está explicada en `README.md`.
+
+| Paquete | Qué contiene | Puede importar | No puede importar |
+| :--- | :--- | :--- | :--- |
+| `domain` | Enums, tipos de valor, excepciones de negocio | Solo el JDK | Spring, JPA y cualquier otro paquete del proyecto |
+| `application.dto` | Records de request y response | `domain`, Bean Validation | `infrastructure` |
+| `application.service` | Casos de uso y transacciones | `domain`, `application.dto`, `infrastructure.persistence` | `infrastructure.web` |
+| `infrastructure.persistence` | Entidades JPA y repositorios | `domain` | `application`, `infrastructure.web` |
+| `infrastructure.web` | Controladores y manejo de errores | `application`, `domain` | `infrastructure.persistence` |
+| `infrastructure.config` | Beans de configuración | Lo que necesite configurar | — |
+
+Reglas que acompañan a la tabla:
+
+- Los controladores no contienen reglas de negocio y nunca llaman a un repositorio: reciben, validan la forma, delegan en un servicio y devuelven su resultado.
+- `@Transactional` va solo en los servicios.
+- Las entidades JPA no salen de `application.service`: el servicio las convierte a records de `application.dto`. Ninguna entidad aparece en una respuesta de la API.
+- Las excepciones de negocio se definen en `domain` y se traducen a HTTP únicamente en `infrastructure.web`.
+- Una clase nueva va en el paquete que le corresponde según la tabla. Si no encaja en ninguno, detente y pregúntalo antes de crear un paquete nuevo.
 
 ## Invariantes
 

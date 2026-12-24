@@ -26,11 +26,26 @@ El objetivo es probar comportamiento que hoy no está probado. Subir el número 
 
 5. **Verifica.** Ejecuta `./mvnw -B -q verify`. Si `jacoco:check` sigue fallando, vuelve al paso 2.
 
+## Qué prueba va en cada capa
+
+Las pruebas siguen la misma arquitectura por capas que el código (tabla en `CLAUDE.md`). Cada clase se prueba aislada de las capas vecinas:
+
+| Clase bajo prueba | Cómo se prueba | Qué se simula |
+| :--- | :--- | :--- |
+| `domain` | JUnit puro, sin Spring | Nada |
+| `application.service` | JUnit con Mockito | Los repositorios de `infrastructure.persistence` y el `Clock` |
+| `infrastructure.web` | `@WebMvcTest` | El servicio, con `@MockitoBean` |
+| `infrastructure.config` | JUnit puro, llamando al método `@Bean` | Nada |
+| `infrastructure.persistence` | No tiene prueba unitaria: son interfaces y entidades | Se verifica con `/run-smoke` |
+
+La prueba va en el mismo paquete que la clase que prueba, bajo `src/test/java`.
+
 ## Prohibido
 
 - Cambiar el umbral `0.90` o agregar exclusiones a JaCoCo en `pom.xml`. `scripts/quality-gate.sh` lo detecta y falla.
 - Escribir pruebas sin aserciones, o que solo llamen métodos para que cuenten como ejecutados.
 - Borrar o simplificar código de producción para que el porcentaje suba.
+- Romper las capas para que algo sea más fácil de probar: mover lógica de un servicio a un controlador, hacer que un controlador use un repositorio, o agregar un `import` que la tabla de `CLAUDE.md` no permite.
 - Agregar pruebas que levanten base de datos o contenedores: el build de Maven solo corre pruebas unitarias.
 
 ## Si una clase no se puede cubrir
