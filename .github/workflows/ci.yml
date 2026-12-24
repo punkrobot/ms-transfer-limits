@@ -1,0 +1,55 @@
+name: CI
+
+# Reproduce en una maquina limpia lo que hara quien descargue el repositorio.
+# No corre pruebas de integracion de Maven ni escaneo de dependencias: el enunciado
+# pide omitirlas, y un escaneo contra una base de CVEs viva volveria el resultado
+# dependiente del dia en que se ejecute.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    name: Quality gate (JDK 27)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: JDK 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "27"
+          cache: maven
+      - name: Formato, pruebas unitarias y cobertura
+        run: ./scripts/quality-gate.sh
+
+  docker-clean-clone:
+    name: Docker desde cero y smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pruebas dentro de Docker, sin JDK en el host
+        run: docker build --target test .
+      - name: Levantar base de datos, Jaeger y servicio
+        run: docker compose up --build -d --wait
+      - name: Smoke test dentro de la red de Compose
+        run: docker compose --profile smoke run --rm --build smoke
+      - name: Logs si algo fallo
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: Apagar y limpiar
+        if: always()
+        run: docker compose --profile smoke down -v

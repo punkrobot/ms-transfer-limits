@@ -277,11 +277,13 @@ ms-transfer-limits/
 
 ### Fase 3 — CI con "Clean Clone" Automatizado (~1.5 h)
 **Objetivo:** Validar cada push en un entorno limpio Ubuntu idéntico al de un evaluador externo.
-- [ ] Crear `.github/workflows/ci.yml` con:
+- [x] Crear `.github/workflows/ci.yml` con:
   1. `unit-and-quality-gate`: instala Temurin 27 y corre `./scripts/quality-gate.sh`.
   2. `docker-clean-clone-smoke`: ejecuta `docker build --target test .`, levanta `docker compose up --build -d --wait` y corre `docker compose --profile smoke run --rm smoke`.
 
 **Criterio de salida:** Primer push del esqueleto validado en verde en GitHub Actions.
+
+**Estado:** workflow escrito y versionado, con las acciones fijadas por hash de commit. El criterio de salida sigue abierto: falta crear el repositorio en GitHub y hacer el primer push, que requiere antes la corrida real de `/pre-push-review`.
 
 ---
 
