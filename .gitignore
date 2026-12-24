@@ -1,0 +1,21 @@
+# Build
+target/
+*.class
+*.log
+
+# Maven wrapper: se versiona el script y sus propiedades, no el jar descargado
+.mvn/wrapper/maven-wrapper.jar
+
+# IDE y sistema operativo
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Entorno local y secretos
+.env
+.env.*
+!.env.example
+
+# Claude Code: la configuración local no se comparte
+.claude/settings.local.json
