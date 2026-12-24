@@ -6,8 +6,8 @@
 # de HEAD en .git/claude-review-approved. En cualquier otro caso borra el sello.
 #
 # Nunca bloquea al subagente (siempre sale con 0). Deja una linea por ejecucion en
-# .git/claude-review.log con los nombres de los campos recibidos, para poder auditar el
-# formato real del payload.
+# .git/claude-review.log con el modelo que corrio la revision y los nombres de los campos
+# recibidos, para poder auditar el formato real del payload.
 set -uo pipefail
 
 payload="$(cat)"
@@ -57,15 +57,24 @@ lines = [l.strip().strip("*`_ ").strip() for l in str(message).splitlines() if l
 last = lines[-1] if lines else ""
 decision = {"DECISION: APPROVE": "APPROVE", "DECISION: BLOCK": "BLOCK"}.get(last, "NONE")
 
+model = data.get("model")
+if isinstance(model, dict):
+    model = model.get("id") or model.get("name") or ""
+# El valor va a una bitacora: solo caracteres de un identificador de modelo.
+model = "".join(c for c in str(model or "") if c.isalnum() or c in "-._[]")[:64]
+
 print(",".join(sorted(data.keys())))
 print(agent)
 print(decision)
+print(model)
 ' 2>/dev/null)"
 
 fields="$(printf '%s\n' "$parsed" | sed -n '1p')"
 agent="$(printf '%s\n' "$parsed" | sed -n '2p')"
 decision="$(printf '%s\n' "$parsed" | sed -n '3p')"
 decision="${decision:-NONE}"
+model="$(printf '%s\n' "$parsed" | sed -n '4p')"
+model="${model:-desconocido}"
 
 head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
 
@@ -96,6 +105,7 @@ else
   rm -f "$stamp"
 fi
 
-printf '%s decision=%s head=%s accion="%s" campos=%s\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$decision" "${head_sha:0:12}" "$action" "${fields:-sin-datos}" >>"$log"
+printf '%s decision=%s head=%s modelo=%s accion="%s" campos=%s\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$decision" "${head_sha:0:12}" "$model" "$action" \
+  "${fields:-sin-datos}" >>"$log"
 exit 0
