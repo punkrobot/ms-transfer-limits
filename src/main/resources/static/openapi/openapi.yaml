@@ -1,0 +1,40 @@
+openapi: 3.0.3
+info:
+  title: MS-TRANSFER-LIMITS
+  version: 1.0.0
+  description: >
+    Valida transferencias contra los limites por operacion y diarios de una cuenta y registra el
+    consumo diario por canal. Contrato minimo del esqueleto; los endpoints de negocio se agregan
+    en la fase de dominio.
+servers:
+  - url: /
+paths:
+  /actuator/health:
+    get:
+      tags:
+        - Operacion
+      summary: Salud del microservicio
+      operationId: getHealth
+      responses:
+        "200":
+          description: El servicio y sus dependencias estan disponibles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: El servicio o alguna dependencia no esta disponible.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          example: UP

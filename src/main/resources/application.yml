@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: ms-transfer-limits
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/transfer_limits}
+    username: ${DB_USERNAME:transfer_limits}
+    # Sin valor por defecto: la credencial llega siempre por variable de entorno.
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # No hay pruebas de integracion: un desfase entre entidades y esquema falla al arrancar.
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8080
+  shutdown: graceful
+
+app:
+  # Zona horaria que define el corte del dia operativo.
+  business-time-zone: ${APP_BUSINESS_TIME_ZONE:America/Mexico_City}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-components: always
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        # Solo se exportan trazas; Jaeger no recibe metricas.
+        enabled: false
+
+springdoc:
+  swagger-ui:
+    # El contrato es el YAML estatico; no se desactiva api-docs porque apagaria Swagger UI.
+    url: /openapi/openapi.yaml
