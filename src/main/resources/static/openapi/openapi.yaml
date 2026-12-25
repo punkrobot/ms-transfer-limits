@@ -170,6 +170,7 @@ components:
         type: string
         pattern: "^[A-Za-z0-9_-]{1,64}$"
         example: 0d9f7c1e-6a51-4c0e-9f0b-2f5f3a1c7b42
+  responses:
     BadRequest:
       description: Entrada invalida.
       content:

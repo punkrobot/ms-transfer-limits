@@ -199,7 +199,7 @@ fi
 request GET "$API/limits"
 check_json "La clave repetida consumio una sola vez" 200 \
   '.limits[] | select(.channelId == "BRANCH") | .dailyConsumed == 100'
-code="$(keyed clave-1 100.01 "$work/body")"
+code="$(keyed clave-1 100.01 "$work/body" || true)"
 if [ "$code" = "409" ] && jq -e '.errorCode == "IDEMPOTENCY_KEY_REUSED"' "$work/body" >/dev/null 2>&1; then
   ok "La misma clave con otro monto se rechaza (409)"
 else

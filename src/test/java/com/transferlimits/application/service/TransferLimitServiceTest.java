@@ -169,6 +169,8 @@ class TransferLimitServiceTest {
 
     assertThatThrownBy(() -> validate("1.00", KEY))
         .isInstanceOf(IdempotencyKeyReusedException.class);
+    assertObserved("KEY_REUSED", "NONE");
+    assertThat(observations.getFirst().getError()).isNull();
   }
 
   @Test

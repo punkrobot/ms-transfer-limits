@@ -48,7 +48,7 @@ curl -X POST localhost:8080/api/v1/accounts/acc-123/transfer-validations \
 ```
 
 ```json
-{"status":"APPROVED","accountId":"acc-123","channelId":"WEB","requestedAmount":1000.00,"dailyLimit":5000.00,"perOperationLimit":1000.00,"dailyConsumedAfter":1000.00,"remainingDailyLimit":4000.00,"evaluatedAt":"2026-12-24T19:59:32.685275388-06:00"}
+{"status":"APPROVED","accountId":"acc-123","channelId":"WEB","requestedAmount":1000.00,"dailyLimit":5000.00,"perOperationLimit":1000.00,"dailyConsumedAfter":1000.00,"remainingDailyLimit":4000.00,"evaluatedAt":"2026-12-24T19:59:32.685275-06:00"}
 ```
 
 Para poder reintentar sin duplicar el consumo, agrega `-H 'Idempotency-Key: <valor único por transferencia>'`, por ejemplo un UUID. Repetir la petición con la misma clave devuelve la aprobación original.

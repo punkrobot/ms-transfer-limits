@@ -116,6 +116,10 @@ public class TransferLimitService {
     } catch (TransferLimitExceededException rejected) {
       // Un rechazo es un resultado normal de negocio: no marca el span como error.
       throw rejected;
+    } catch (IdempotencyKeyReusedException reused) {
+      // Tampoco lo es un error del cliente.
+      observation.lowCardinalityKeyValue("decision", "KEY_REUSED");
+      throw reused;
     } catch (RuntimeException unexpected) {
       observation.error(unexpected);
       throw unexpected;
