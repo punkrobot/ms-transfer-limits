@@ -177,7 +177,36 @@ request GET "$API/limits"
 check_json "El consumo tras la rafaga es exactamente 5000.00" 200 \
   '.limits[] | select(.channelId == "MOBILE_APP") | .dailyConsumed == 5000'
 
-# 5. Trazas OpenTelemetry: las validaciones anteriores deben haber llegado a Jaeger.
+# 5. Idempotencia: 10 peticiones a la vez con la misma clave consumen una sola vez, y todas reciben
+#    exactamente la misma respuesta.
+keyed() {
+  curl -s -o "$3" -w '%{http_code}\n' --max-time 30 -X POST -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: $1" -d "{\"channelId\": \"BRANCH\", \"amount\": $2}" "$API/transfer-validations"
+}
+request PUT "$API/limits/BRANCH" '{"dailyLimit": 5000.00, "perOperationLimit": 1000.00}'
+for i in $(seq 1 10); do
+  keyed clave-1 100.00 "$work/same-body-$i" >"$work/same-code-$i" &
+done
+wait
+codes="$(cat "$work"/same-code-* | sort | uniq -c | awk '{printf "%s%sx%s", sep, $1, $2; sep=" "}')"
+bodies="$(for f in "$work"/same-body-*; do cat "$f"; echo; done | sort -u | wc -l | tr -d ' ')"
+if [ "$codes" = "10x200" ] && [ "$bodies" = "1" ]; then
+  ok "10 peticiones simultaneas con la misma clave reciben la misma aprobacion"
+else
+  ko "10 peticiones simultaneas con la misma clave reciben la misma aprobacion" \
+    "codigos: $codes; respuestas distintas: $bodies"
+fi
+request GET "$API/limits"
+check_json "La clave repetida consumio una sola vez" 200 \
+  '.limits[] | select(.channelId == "BRANCH") | .dailyConsumed == 100'
+code="$(keyed clave-1 100.01 "$work/body")"
+if [ "$code" = "409" ] && jq -e '.errorCode == "IDEMPOTENCY_KEY_REUSED"' "$work/body" >/dev/null 2>&1; then
+  ok "La misma clave con otro monto se rechaza (409)"
+else
+  ko "La misma clave con otro monto se rechaza (409)" "recibido $code: $(cat "$work/body")"
+fi
+
+# 6. Trazas OpenTelemetry: las validaciones anteriores deben haber llegado a Jaeger.
 #    Se usa la API v3 de Jaeger 2.x (la antigua /api/traces ya no existe). El exportador
 #    envia por lotes, por eso se reintenta unos segundos.
 traces=0

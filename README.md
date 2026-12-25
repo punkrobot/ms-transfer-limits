@@ -51,6 +51,8 @@ curl -X POST localhost:8080/api/v1/accounts/acc-123/transfer-validations \
 {"status":"APPROVED","accountId":"acc-123","channelId":"WEB","requestedAmount":1000.00,"dailyLimit":5000.00,"perOperationLimit":1000.00,"dailyConsumedAfter":1000.00,"remainingDailyLimit":4000.00,"evaluatedAt":"2026-12-24T19:59:32.685275388-06:00"}
 ```
 
+Para poder reintentar sin duplicar el consumo, agrega `-H 'Idempotency-Key: <valor único por transferencia>'`, por ejemplo un UUID. Repetir la petición con la misma clave devuelve la aprobación original.
+
 **3. Una transferencia que excede un límite.** El mismo `curl` con `"amount": 1000.01` responde `422` con `Content-Type: application/problem+json` y no consume nada:
 
 ```json
@@ -101,9 +103,10 @@ Se registran todas las trazas. Para reducirlas, define `TRACING_SAMPLING_PROBABI
 | `400` | Campo, canal, cuenta o JSON inválido; límite por operación mayor que el diario |
 | `404` | La cuenta o el canal no tiene límites, o la ruta no existe |
 | `405`, `415` | Método o tipo de contenido no soportado |
+| `409` | La `Idempotency-Key` ya se usó en la cuenta con otro canal o monto |
 | `422` | La transferencia excede un límite |
 | `503` | No se obtuvo a tiempo el bloqueo o la base, o se perdió la conexión antes de confirmar; incluye `Retry-After` y se puede reintentar |
-| `500` | Error inesperado, sin detalles internos. Incluye perder la conexión durante el `COMMIT`: no se sabe si el consumo quedó registrado, así que no invita a reintentar |
+| `500` | Error inesperado, sin detalles internos. Incluye perder la conexión durante el `COMMIT`: no se sabe si el consumo quedó registrado, así que solo es seguro reintentar con la misma `Idempotency-Key` |
 
 ## Reglas y supuestos
 
@@ -111,6 +114,7 @@ Se registran todas las trazas. Para reducirlas, define `TRACING_SAMPLING_PROBABI
 
 - Una transferencia se aprueba solo si no excede el límite por operación y, sumada al consumo del día, no excede el diario. La igualdad exacta aprueba.
 - Un rechazo no consume límite.
+- Con `Idempotency-Key`, repetir una transferencia aprobada devuelve la respuesta original, aunque ya sea otro día o hayan cambiado los límites. Un rechazo no se guarda: al repetirlo se evalúa de nuevo.
 - Si un `PUT` baja el límite diario por debajo de lo ya consumido, el consumo se conserva, el disponible es `0.00` y las transferencias de ese día se rechazan.
 
 **Supuestos**
@@ -188,6 +192,7 @@ ArchUnit declara soporte para los archivos de clase de Java 27 desde la versión
 | `INSERT ... ON CONFLICT DO NOTHING` para la fila del día, y upsert en el `PUT` | Dos peticiones que llegan primero a la vez no chocan entre sí | SQL propio de PostgreSQL |
 | `lock_timeout` de 5 s en cada conexión | Cubre también el `PUT`, que es SQL nativo; ninguna espera por un bloqueo es indefinida | El cliente debe reintentar ante un `503` |
 | Máximo 5 s esperando una conexión del pool y 10 s por sentencia (`statement_timeout`) | Con el pool ocupado o una consulta lenta, el cliente recibe un `503` pronto en vez de esperar 30 s o más | Una migración larga debe ampliar su propio `statement_timeout` |
+| `Idempotency-Key` opcional, guardada en la misma transacción que el consumo | El consumo y la clave se confirman juntos o no se confirma ninguno; `UNIQUE` por cuenta y clave resuelve las carreras entre canales | Quien no la envía sigue sin protección ante reintentos |
 | Rechazo con `422` y no `200` con `approved: false` | La petición pide consumir límite y no se cumplió; HTTP lo expresa y el motivo viaja en RFC 9457 | El cliente trata un `4xx` como un resultado normal del negocio |
 | Commons Text con un `Map` y sin sustitución dentro de los valores | Un dato con forma de plantilla, como `${dailyLimit}` o `${script:...}`, se imprime tal cual | Ninguno relevante aquí |
 | OpenAPI como YAML estático | El contrato se escribe antes que el código y es la única fuente | Nada comprueba de forma automática que el código coincida con él |
@@ -266,8 +271,9 @@ El revisor también encontró problemas reales:
 
 | Verificación | Resultado |
 | :--- | :--- |
-| Quality gate | Pasa, con 97.3% de cobertura de instrucciones solo con pruebas unitarias |
-| Smoke test en Docker | 24 de 24 |
+| Quality gate | Pasa, con 97.4% de cobertura de instrucciones solo con pruebas unitarias |
+| Smoke test en Docker | 27 de 27 |
+| 10 peticiones simultáneas con la misma `Idempotency-Key` | Una sola consume y las 10 reciben la misma respuesta |
 | 20 transferencias simultáneas de 1000.00 contra un límite diario de 5000.00 | 5 aprobadas, 15 rechazadas y consumo final de exactamente 5000.00 |
 | Bloqueo retenido desde `psql` | `POST` y `PUT` responden `503` con `Retry-After` a los 5 s. Es una prueba manual: no está en el smoke test |
 | Conexión cortada desde `psql` a mitad de un `POST` | Responde `503` con `Retry-After` y no registra consumo. También es manual |
@@ -276,7 +282,8 @@ El revisor también encontró problemas reales:
 
 **Límites conocidos**
 
-- **No hay idempotencia.** Si el cliente reintenta un `POST` que ya se había aprobado, vuelve a consumir límite. El siguiente paso sería una cabecera `Idempotency-Key`.
+- **La idempotencia es opcional.** Si el cliente reintenta sin `Idempotency-Key` un `POST` ya aprobado, vuelve a consumir límite.
+- **Las claves no se purgan.** `transfer_approvals` crece una fila por aprobación con clave. Tiene un índice por fecha para una purga futura; al borrar una clave, un reintento vuelve a consumir.
 - **Los 5 s cuentan por espera, no por petición.** Una petición formada detrás de otra puede encadenar dos esperas; en una prueba, un `PUT` tardó 7.5 s y terminó bien. No afecta la exactitud del límite. El `statement_timeout` corta cada sentencia a los 10 s.
 - **Una cuenta con mucha contención puede ocupar el pool.** Los tiempos máximos acotan la espera de las demás, pero no la evitan. La limitación de peticiones por cuenta corresponde al API gateway.
 - **No hay reversas.** Si una transferencia aprobada falla después, el consumo registrado no se devuelve.
