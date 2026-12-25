@@ -67,7 +67,105 @@ else
   ko "Swagger UI muestra el YAML estatico" "url configurada: $swagger_url"
 fi
 
-# 3. Trazas OpenTelemetry: las peticiones anteriores deben haber llegado a Jaeger.
+# 3. API de negocio. La cuenta es unica por corrida para poder repetir el script sobre la misma base.
+ACCOUNT="acc-smoke-$(date +%s)-$$"
+API="$BASE_URL/api/v1/accounts/$ACCOUNT"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Uso: request <metodo> <url> [cuerpo]  -> deja el resultado en $code, $ctype y $body
+request() {
+  local args=(-s -o "$work/body" -w '%{http_code} %{content_type}' --max-time 30 -X "$1")
+  if [ $# -ge 3 ]; then
+    args+=(-H 'Content-Type: application/json' -d "$3")
+  fi
+  : >"$work/body"
+  read -r code ctype <<<"$(curl "${args[@]}" "$2" || true)"
+  body="$(cat "$work/body")"
+}
+
+# Uso: check_json <nombre> <codigo esperado> <filtro jq que debe ser true>
+check_json() {
+  if [ "$code" = "$2" ] && printf '%s' "$body" | jq -e "$3" >/dev/null 2>&1; then
+    ok "$1 ($code)"
+  else
+    ko "$1" "esperado $2 con $3; recibido $code: $body"
+  fi
+}
+
+# Igual que check_json, pero exige ademas el formato RFC 9457 completo.
+check_problem() {
+  case "$ctype" in
+    application/problem+json*) ;;
+    *)
+      ko "$1" "Content-Type: $ctype"
+      return
+      ;;
+  esac
+  check_json "$1" "$2" "(.type and .title and .detail and .instance) and .status == $2
+    and (.traceId | test(\"^[0-9a-f]{32}$\") and . != (\"0\" * 32)) and ($3)"
+}
+
+transfer() {
+  request POST "$API/transfer-validations" "{\"channelId\": \"$1\", \"amount\": $2}"
+}
+
+request GET "$API/limits"
+check_problem "GET limits sin configurar" 404 '.errorCode == "LIMITS_NOT_CONFIGURED"'
+transfer WEB 1.00
+check_problem "POST sin limites configurados" 404 '.errorCode == "LIMITS_NOT_CONFIGURED"'
+request PUT "$API/limits/WEB" '{"dailyLimit": 1500.00, "perOperationLimit": 1000.00}'
+check_json "PUT crea los limites" 200 '.dailyLimit == 1500 and .dailyConsumed == 0'
+transfer WEB 1000.00
+check_json "POST igual al limite por operacion se aprueba" 200 \
+  '.status == "APPROVED" and .dailyConsumedAfter == 1000 and .remainingDailyLimit == 500'
+transfer WEB 1000.01
+check_problem "POST sobre el limite por operacion" 422 \
+  '.rejectionReason == "PER_OPERATION_LIMIT_EXCEEDED" and (.detail | contains("1000.01 MXN"))'
+transfer WEB 500.01
+check_problem "POST sobre el limite diario" 422 \
+  '.rejectionReason == "DAILY_LIMIT_EXCEEDED" and .limitContext.dailyConsumed == 1000'
+transfer WEB 500.00
+check_json "POST igual al limite diario se aprueba" 200 '.remainingDailyLimit == 0'
+request PUT "$API/limits/WEB" '{"dailyLimit": 100.00, "perOperationLimit": 100.00}'
+check_json "PUT por debajo de lo consumido conserva el consumo" 200 \
+  '.dailyConsumed == 1500 and .remainingDailyLimit == 0'
+request GET "$API/limits"
+check_json "GET muestra limites y consumo; los rechazos no consumen" 200 \
+  '(.limits | length) == 1 and .limits[0].dailyConsumed == 1500'
+transfer WEB 0
+check_problem "POST con monto cero" 400 '.errors[0].field == "amount"'
+request PUT "$API/limits/WEB" '{"dailyLimit": 1.00, "perOperationLimit": 2.00}'
+check_problem "PUT con limites incoherentes" 400 '.errorCode == "INVALID_LIMITS"'
+request GET "$BASE_URL/api/v1/accounts/acc.invalida/limits"
+check_problem "GET con accountId invalido" 400 '.errors[0].field == "accountId"'
+request DELETE "$API/limits"
+check_problem "DELETE no soportado" 405 '.errorCode == "METHOD_NOT_ALLOWED"'
+
+# 4. Concurrencia: 20 transferencias de 1000.00 a la vez contra un limite diario de 5000.00, en un
+#    canal nuevo para incluir la carrera por crear la primera fila del dia.
+request PUT "$API/limits/MOBILE_APP" '{"dailyLimit": 5000.00, "perOperationLimit": 1000.00}'
+for i in $(seq 1 20); do
+  curl -s -o /dev/null -w '%{http_code}\n' --max-time 30 -X POST \
+    -H 'Content-Type: application/json' -d '{"channelId": "MOBILE_APP", "amount": 1000.00}' \
+    "$API/transfer-validations" >"$work/race-$i" &
+done
+wait
+codes="$(cat "$work"/race-* | sort | uniq -c | awk '{printf "%s%sx%s", sep, $1, $2; sep=" "}')"
+if [ "$codes" = "5x200 15x422" ]; then
+  ok "20 transferencias simultaneas: 5 aprobadas y 15 rechazadas"
+else
+  case "$codes" in
+    *x503*) hint=" (503 es un timeout de bloqueo, no una violacion del limite)" ;;
+    *) hint="" ;;
+  esac
+  ko "20 transferencias simultaneas: 5 aprobadas y 15 rechazadas" "recibido: $codes$hint"
+fi
+request GET "$API/limits"
+check_json "El consumo tras la rafaga es exactamente 5000.00" 200 \
+  '.limits[] | select(.channelId == "MOBILE_APP") | .dailyConsumed == 5000'
+
+# 5. Trazas OpenTelemetry: las validaciones anteriores deben haber llegado a Jaeger.
 #    Se usa la API v3 de Jaeger 2.x (la antigua /api/traces ya no existe). El exportador
 #    envia por lotes, por eso se reintenta unos segundos.
 traces=0
@@ -78,16 +176,17 @@ for _ in $(seq 1 20); do
     --data-urlencode "query.service_name=$SERVICE_NAME" \
     --data-urlencode "query.start_time_min=$from" \
     --data-urlencode "query.start_time_max=$to" \
-    | jq -s '[.[].result.resourceSpans[]?.scopeSpans[]?.spans[]?] | length' 2>/dev/null || echo 0)"
+    | jq -s '[.[].result.resourceSpans[]?.scopeSpans[]?.spans[]? | select(.name == "transfer.validation")]
+        | length' 2>/dev/null || echo 0)"
   if [ "${traces:-0}" -gt 0 ] 2>/dev/null; then
     break
   fi
   sleep 2
 done
 if [ "${traces:-0}" -gt 0 ] 2>/dev/null; then
-  ok "Jaeger recibio $traces spans de $SERVICE_NAME"
+  ok "Jaeger recibio $traces spans transfer.validation"
 else
-  ko "Jaeger recibio spans de $SERVICE_NAME" "sin trazas en $JAEGER_URL tras 40 s"
+  ko "Jaeger recibio spans transfer.validation" "sin trazas en $JAEGER_URL tras 40 s"
 fi
 
 echo
