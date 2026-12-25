@@ -160,31 +160,25 @@ El costo que se acepta es que `application.service` depende de Spring Data y de 
 
 ### Cómo se cuidan estas reglas hoy
 
-Por convención, en tres lugares:
+`ArchitectureTest` las verifica con ArchUnit sobre el bytecode compilado. Es una prueba unitaria, sin base de datos ni contexto de Spring, así que la aplican el quality gate, el `pre-push` y el CI: el build falla si, por ejemplo, un controlador usa un repositorio.
+
+Tres instrucciones ayudan a no llegar a ese punto:
 
 - `CLAUDE.md`, que el agente carga en cada sesión.
 - El skill `/implement-endpoint`, que trae la tabla y pide contrastar los `import` de cada clase antes de terminar.
-- El subagente `security-quality-reviewer`, que revisa los `import` antes de cada push y bloquea si alguno rompe las capas.
+- El subagente `security-quality-reviewer`, que revisa los `import` antes de cada push.
 
-Los tres son instrucciones a un modelo: reducen el error, pero no lo impiden. **Ninguna barrera determinista verifica la arquitectura.** El build no falla si un controlador importa un repositorio.
+Lo que ArchUnit no puede ver, como una regla de negocio escrita en un controlador, depende del revisor.
 
-### Evolución recomendada: puertos y ArchUnit
+### Evolución recomendada: puertos y adaptadores
 
-Para un servicio que vaya a crecer, lo recomendado es dar dos pasos.
-
-**1. Puertos y adaptadores.** El servicio deja de conocer JPA:
+Para un servicio que vaya a crecer, lo recomendado es que el servicio deje de conocer JPA:
 
 - Una interfaz en `application.port` declara lo que el caso de uso necesita, en términos del dominio. Por ejemplo, tomar el límite de una cuenta y canal con bloqueo, y registrar un consumo.
 - Un adaptador en `infrastructure.persistence` la implementa con los repositorios JPA y convierte entre entidades y modelo de dominio.
-- `application` ya no importa nada de `infrastructure`. Las entidades JPA no salen de `infrastructure.persistence`.
+- `application` ya no importa nada de `infrastructure`, y `ArchitectureTest` puede exigirlo. Las entidades JPA no salen de `infrastructure.persistence`.
 
 Con eso el servicio se prueba simulando el puerto, y cambiar de base de datos o agregar una segunda fuente no toca las reglas de negocio.
-
-**2. ArchUnit, para que las reglas las verifique el build.** ArchUnit analiza el bytecode compilado dentro de una prueba unitaria. No necesita base de datos ni contexto de Spring, así que cabe en la restricción de este proyecto de tener solo pruebas unitarias. Corre con `./mvnw verify`, y por lo tanto lo aplicarían el quality gate, el `pre-push` y el CI.
-
-Con puertos se agrega la regla que hoy no puede cumplirse: que `..application..` no dependa de `..infrastructure..`.
-
-ArchUnit declara soporte para los archivos de clase de Java 27 desde la versión 1.5.0, según sus notas de versión. No se probó en este proyecto.
 
 ## Decisiones de diseño
 
@@ -291,4 +285,3 @@ El revisor también encontró problemas reales:
 - **Una cuenta con mucha contención puede ocupar el pool.** Los tiempos máximos acotan la espera de las demás, pero no la evitan. La limitación de peticiones por cuenta corresponde al API gateway.
 - **No hay reversas.** Si una transferencia aprobada falla después, el consumo registrado no se devuelve.
 - **La imagen Docker no se escanea.** El siguiente paso sería un job manual, para que el resultado del CI no dependa de una base de vulnerabilidades que cambia cada día.
-- **Las reglas de capas no las verifica el build**, como se explica en [Arquitectura](#cómo-se-cuidan-estas-reglas-hoy).

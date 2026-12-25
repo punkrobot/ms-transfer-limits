@@ -206,7 +206,7 @@ ms-transfer-limits/
             └── infrastructure/
 ```
 
-**Decisión de arquitectura:** capas simples (`web → application → persistence`, todas pueden usar `domain`). El servicio usa los repositorios JPA directamente, sin puertos ni adaptadores. Las reglas de importación están en `CLAUDE.md`, en el skill `/implement-endpoint` y en el checklist del revisor; ninguna barrera determinista las verifica. `README.md` documenta que la evolución recomendada son puertos y una prueba de ArchUnit.
+**Decisión de arquitectura:** capas simples (`web → application → persistence`, todas pueden usar `domain`). El servicio usa los repositorios JPA directamente, sin puertos ni adaptadores. Las reglas de importación están en `CLAUDE.md`, en el skill `/implement-endpoint` y en el checklist del revisor; desde después de la Fase 6, `ArchitectureTest` (ArchUnit) las verifica en el build. `README.md` documenta que la evolución recomendada son puertos y adaptadores.
 
 ---
 
@@ -215,7 +215,7 @@ ms-transfer-limits/
 ### Línea de Corte (Priorización para 36h)
 - **Obligatorio (Core ~24h):** Microservicio completo (Java 27 + Spring Boot 4.2.1 + PostgreSQL 17 + Flyway), concurrencia segura, `Commons Text` endurecido, RFC 9457 total, OpenTelemetry + Jaeger, OpenAPI 3 fuente única, cobertura unitaria >= 90%, harness completo de Claude Code con subagente integrado al gate de push, Docker/Compose portable + smoke test containerizado, CI con validación de contenedores y `README.md` detallado.
 - **Opcional (Solo si sobra tiempo tras cerrar Fase 6):** Cabecera `Idempotency-Key` en `POST /transfer-validations`, job manual (`workflow_dispatch`) con Schemathesis o escaneo de imagen. *(Si no se incluyen, quedan documentados en `README.md` como alcance y siguientes pasos).*
-  - **Estado:** `Idempotency-Key` y el job manual de Schemathesis se agregaron después de cerrar la Fase 6. El escaneo de imagen queda como siguiente paso en `README.md`. Las cifras de las fases (21 verificaciones de humo, 96.9% de cobertura) son las del cierre de cada una; las actuales están en `README.md`.
+  - **Estado:** `Idempotency-Key`, el job manual de Schemathesis y las pruebas de arquitectura con ArchUnit se agregaron después de cerrar la Fase 6. El escaneo de imagen queda como siguiente paso en `README.md`. Las cifras de las fases (21 verificaciones de humo, 96.9% de cobertura) son las del cierre de cada una; las actuales están en `README.md`.
 
 ---
 

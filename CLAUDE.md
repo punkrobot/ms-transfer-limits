@@ -29,7 +29,7 @@ com.transferlimits
 └── infrastructure/  config/, persistence/ (entidades y repositorios JPA), web/ (controladores y errores)
 ```
 
-Es una arquitectura por capas simples: `web → application → persistence`, y todas pueden usar `domain`. El servicio usa los repositorios JPA directamente; no hay puertos ni adaptadores. La evolución recomendada (puertos y ArchUnit) está explicada en `README.md`.
+Es una arquitectura por capas simples: `web → application → persistence`, y todas pueden usar `domain`. El servicio usa los repositorios JPA directamente; no hay puertos ni adaptadores. `ArchitectureTest` (ArchUnit) verifica en el build las dependencias de la tabla. La evolución recomendada (puertos y adaptadores) está explicada en `README.md`.
 
 | Paquete | Qué contiene | Puede importar | No puede importar |
 | :--- | :--- | :--- | :--- |
