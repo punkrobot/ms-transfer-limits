@@ -25,6 +25,10 @@ Para correr pruebas, formato y cobertura sin JDK local: `docker build --target t
 
 Con JDK 27 instalado: `./scripts/quality-gate.sh`
 
+## Supuesto de seguridad
+
+El servicio no autentica ni autoriza: quien lo alcance puede consultar y cambiar los límites de cualquier cuenta. Se asume que eso lo resuelve un componente anterior, como un API gateway. Docker Compose solo publica el puerto en `127.0.0.1`. No lo expongas sin esa protección.
+
 ## Arquitectura
 
 El servicio usa **capas simples**. Las dependencias van en un solo sentido y todas las capas pueden usar el dominio:

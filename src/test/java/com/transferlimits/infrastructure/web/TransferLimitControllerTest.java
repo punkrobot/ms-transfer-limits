@@ -174,7 +174,8 @@ class TransferLimitControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"0", "-1", "0.001", "10.005", "100000000000000000", "1e400"})
+  @ValueSource(
+      strings = {"0", "-1", "0.001", "10.005", "100000000000000000", "1e400", "1e2147483647"})
   void amountsOutsideTheContractAre400(String amount) throws Exception {
     expectProblem(
             postTransfer("{\"channelId\": \"WEB\", \"amount\": " + amount + "}"),

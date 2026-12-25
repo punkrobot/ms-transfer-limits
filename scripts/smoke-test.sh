@@ -11,6 +11,9 @@ BASE_URL="${BASE_URL:-http://localhost:8080}"
 JAEGER_URL="${JAEGER_URL:-http://localhost:16686}"
 SERVICE_NAME="ms-transfer-limits"
 
+# Solo cuentan las trazas de esta corrida, no las de una anterior sobre la misma pila.
+STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
 passed=0
 failed=0
 
@@ -170,11 +173,10 @@ check_json "El consumo tras la rafaga es exactamente 5000.00" 200 \
 #    envia por lotes, por eso se reintenta unos segundos.
 traces=0
 for _ in $(seq 1 20); do
-  from="$(jq -rn '(now - 3600) | todate')"
   to="$(jq -rn '(now + 60) | todate')"
   traces="$(curl -s --max-time 10 -G "$JAEGER_URL/api/v3/traces" \
     --data-urlencode "query.service_name=$SERVICE_NAME" \
-    --data-urlencode "query.start_time_min=$from" \
+    --data-urlencode "query.start_time_min=$STARTED_AT" \
     --data-urlencode "query.start_time_max=$to" \
     | jq -s '[.[].result.resourceSpans[]?.scopeSpans[]?.spans[]? | select(.name == "transfer.validation")]
         | length' 2>/dev/null || echo 0)"
