@@ -1,0 +1,18 @@
+package com.transferlimits.application.dto;
+
+import com.transferlimits.domain.model.Channel;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
+
+/** Transferencia que se quiere validar. */
+public record TransferValidationRequest(
+    @NotNull(message = "es obligatorio") Channel channelId,
+    @NotNull(message = "es obligatorio")
+        @DecimalMin(value = "0.01", message = "debe ser mayor o igual a 0.01")
+        @Digits(
+            integer = 17,
+            fraction = 2,
+            message = "admite hasta 17 dígitos enteros y 2 decimales")
+        BigDecimal amount) {}
