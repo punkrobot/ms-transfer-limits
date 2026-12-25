@@ -217,10 +217,15 @@ class TransferLimitControllerTest {
   @Test
   void anUnknownChannelInThePathIs400() throws Exception {
     expectProblem(
-        putLimits("ATM", "{\"dailyLimit\": 2, \"perOperationLimit\": 1}"),
-        400,
-        "BAD_REQUEST",
-        LIMITS + "/ATM");
+            putLimits("ATM", "{\"dailyLimit\": 2, \"perOperationLimit\": 1}"),
+            400,
+            "BAD_REQUEST",
+            LIMITS + "/ATM")
+        .andExpect(jsonPath("$.detail").value("La petición contiene campos inválidos."))
+        .andExpect(jsonPath("$.errors.length()").value(1))
+        .andExpect(jsonPath("$.errors[0].field").value("channelId"))
+        .andExpect(
+            jsonPath("$.errors[0].message").value("debe ser uno de: MOBILE_APP, WEB, BRANCH"));
     verifyNoInteractions(service);
   }
 

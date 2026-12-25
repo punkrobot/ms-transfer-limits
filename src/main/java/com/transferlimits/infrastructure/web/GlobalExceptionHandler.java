@@ -11,11 +11,14 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -141,6 +144,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                             error.getDefaultMessage())))
             .toList();
     return invalidFields(ex, errors, headers, request);
+  }
+
+  /** Variable de ruta que no se puede convertir, como un canal que no existe. */
+  @Override
+  protected ResponseEntity<Object> handleTypeMismatch(
+      TypeMismatchException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+    Class<?> type = ex.getRequiredType();
+    String message =
+        type != null && type.isEnum()
+            ? "debe ser uno de: "
+                + Arrays.stream(type.getEnumConstants())
+                    .map(Object::toString)
+                    .collect(Collectors.joining(", "))
+            : "tiene un valor de tipo incorrecto";
+    return invalidFields(
+        ex, List.of(new InvalidField(ex.getPropertyName(), message)), headers, request);
   }
 
   @Override

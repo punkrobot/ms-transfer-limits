@@ -142,6 +142,8 @@ request PUT "$API/limits/WEB" '{"dailyLimit": 1.00, "perOperationLimit": 2.00}'
 check_problem "PUT con limites incoherentes" 400 '.errorCode == "INVALID_LIMITS"'
 request GET "$BASE_URL/api/v1/accounts/acc.invalida/limits"
 check_problem "GET con accountId invalido" 400 '.errors[0].field == "accountId"'
+request PUT "$API/limits/ATM" '{"dailyLimit": 2.00, "perOperationLimit": 1.00}'
+check_problem "PUT con canal invalido" 400 '.errors[0].field == "channelId"'
 request DELETE "$API/limits"
 check_problem "DELETE no soportado" 405 '.errorCode == "METHOD_NOT_ALLOWED"'
 
