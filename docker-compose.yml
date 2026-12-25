@@ -3,6 +3,7 @@ name: ms-transfer-limits
 # Uso:
 #   docker compose up --build -d --wait             levanta base de datos, Jaeger y el servicio
 #   docker compose --profile smoke run --rm smoke   corre las pruebas de humo dentro de la red
+#   docker compose --profile contract run --rm contract   compara el servicio con openapi.yaml
 #   docker compose --profile smoke down -v          apaga todo y borra los datos
 #
 # Las credenciales de este archivo son solo para desarrollo local.
@@ -59,6 +60,24 @@ services:
     environment:
       BASE_URL: http://ms-transfer-limits:8080
       JAEGER_URL: http://jaeger:16686
+    depends_on:
+      ms-transfer-limits:
+        condition: service_healthy
+
+  # Schemathesis genera peticiones a partir del contrato y valida cada respuesta contra el.
+  # Se excluye positive_data_acceptance: exige aceptar todo lo que cumpla el esquema, y aqui un
+  # rechazo por limite (422) o unos limites incoherentes (400) son respuestas correctas.
+  contract:
+    profiles: ["contract"]
+    image: schemathesis/schemathesis:4.36.5@sha256:99257264f68626e01d55a07478fc8a58f4f6a4a09d1899c1ddc5a98fb3239ba4
+    command:
+      - run
+      - http://ms-transfer-limits:8080/openapi/openapi.yaml
+      - --url=http://ms-transfer-limits:8080
+      - --exclude-checks=positive_data_acceptance
+      - --max-examples=100
+      - --continue-on-failure
+      - --generation-database=none
     depends_on:
       ms-transfer-limits:
         condition: service_healthy

@@ -1,0 +1,29 @@
+name: Contrato
+
+# Compara el servicio con openapi.yaml usando peticiones generadas. Es manual porque los datos son
+# aleatorios: cada corrida explora casos distintos y no debe bloquear un push.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schemathesis:
+    name: Schemathesis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Levantar base de datos, Jaeger y servicio
+        run: docker compose up --build -d --wait
+      - name: Comparar el servicio con el contrato
+        run: docker compose --profile contract run --rm contract
+      - name: Logs si algo fallo
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: Apagar y limpiar
+        if: always()
+        run: docker compose --profile contract down -v
