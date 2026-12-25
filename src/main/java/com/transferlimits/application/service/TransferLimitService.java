@@ -5,6 +5,7 @@ import com.transferlimits.application.dto.ChannelLimitsResponse;
 import com.transferlimits.application.dto.LimitsRequest;
 import com.transferlimits.application.dto.TransferApprovalResponse;
 import com.transferlimits.application.dto.TransferValidationRequest;
+import com.transferlimits.domain.exception.IdempotencyKeyReusedException;
 import com.transferlimits.domain.exception.LimitsNotConfiguredException;
 import com.transferlimits.domain.exception.TransferLimitExceededException;
 import com.transferlimits.domain.model.Channel;
@@ -15,6 +16,8 @@ import com.transferlimits.infrastructure.persistence.AccountChannelLimitReposito
 import com.transferlimits.infrastructure.persistence.ChannelUsage;
 import com.transferlimits.infrastructure.persistence.DailyConsumptionEntity;
 import com.transferlimits.infrastructure.persistence.DailyConsumptionRepository;
+import com.transferlimits.infrastructure.persistence.TransferApprovalEntity;
+import com.transferlimits.infrastructure.persistence.TransferApprovalRepository;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import java.math.BigDecimal;
@@ -22,6 +25,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -37,6 +41,7 @@ public class TransferLimitService {
 
   private final AccountChannelLimitRepository limitRepository;
   private final DailyConsumptionRepository consumptionRepository;
+  private final TransferApprovalRepository approvalRepository;
   private final RejectionMessageFormatter messageFormatter;
   private final ObservationRegistry observationRegistry;
   private final Clock clock;
@@ -45,11 +50,13 @@ public class TransferLimitService {
   public TransferLimitService(
       AccountChannelLimitRepository limitRepository,
       DailyConsumptionRepository consumptionRepository,
+      TransferApprovalRepository approvalRepository,
       RejectionMessageFormatter messageFormatter,
       ObservationRegistry observationRegistry,
       Clock clock) {
     this.limitRepository = limitRepository;
     this.consumptionRepository = consumptionRepository;
+    this.approvalRepository = approvalRepository;
     this.messageFormatter = messageFormatter;
     this.observationRegistry = observationRegistry;
     this.clock = clock;
@@ -86,12 +93,17 @@ public class TransferLimitService {
   /**
    * Valida una transferencia y, si se aprueba, registra su consumo en la misma transacción.
    *
+   * <p>Con clave de idempotencia, repetir una transferencia aprobada devuelve la respuesta original
+   * sin volver a consumir.
+   *
+   * @param idempotencyKey clave del cliente, o {@code null} si no la envió
+   * @throws IdempotencyKeyReusedException si la clave ya se usó con otro canal o monto
    * @throws LimitsNotConfiguredException si el canal no tiene límites en la cuenta
    * @throws TransferLimitExceededException si excede un límite; la transacción se revierte
    */
   @Transactional
   public TransferApprovalResponse validateTransfer(
-      String accountId, TransferValidationRequest request) {
+      String accountId, TransferValidationRequest request, String idempotencyKey) {
     Observation observation =
         Observation.createNotStarted(OBSERVATION_NAME, observationRegistry)
             .lowCardinalityKeyValue("channel", request.channelId().name())
@@ -99,7 +111,8 @@ public class TransferLimitService {
             .lowCardinalityKeyValue("rejection_reason", "NONE")
             .start();
     try (Observation.Scope scope = observation.openScope()) {
-      return evaluate(accountId, request.channelId(), money(request.amount()), observation);
+      return evaluate(
+          accountId, request.channelId(), money(request.amount()), idempotencyKey, observation);
     } catch (TransferLimitExceededException rejected) {
       // Un rechazo es un resultado normal de negocio: no marca el span como error.
       throw rejected;
@@ -112,7 +125,11 @@ public class TransferLimitService {
   }
 
   private TransferApprovalResponse evaluate(
-      String accountId, Channel channelId, BigDecimal amount, Observation observation) {
+      String accountId,
+      Channel channelId,
+      BigDecimal amount,
+      String idempotencyKey,
+      Observation observation) {
     // El bloqueo va primero: lo que se lee después ya no puede cambiar hasta el commit.
     TransferLimits limits =
         limitRepository
@@ -120,8 +137,17 @@ public class TransferLimitService {
             .orElseThrow(() -> new LimitsNotConfiguredException(accountId, channelId))
             .toLimits();
 
-    // La hora se toma con el bloqueo ya obtenido, por si la espera cruzó la medianoche.
-    OffsetDateTime now = OffsetDateTime.now(clock);
+    if (idempotencyKey != null) {
+      Optional<TransferApprovalEntity> previous =
+          approvalRepository.findByAccountIdAndIdempotencyKey(accountId, idempotencyKey);
+      if (previous.isPresent()) {
+        return replay(previous.get(), accountId, channelId, amount, observation);
+      }
+    }
+
+    // La hora se toma con el bloqueo ya obtenido, por si la espera cruzó la medianoche. Va en
+    // microsegundos, la precisión de PostgreSQL, para que una respuesta repetida sea idéntica.
+    OffsetDateTime now = OffsetDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
     LocalDate today = now.toLocalDate();
     consumptionRepository.insertIfAbsent(accountId, channelId.name(), today);
     DailyConsumptionEntity consumption =
@@ -141,8 +167,53 @@ public class TransferLimitService {
     }
 
     consumption.register(amount, now.toInstant());
-    observation.lowCardinalityKeyValue("decision", "APPROVED");
     BigDecimal consumedAfter = consumption.getConsumedAmount();
+    if (idempotencyKey != null) {
+      int inserted =
+          approvalRepository.insertIfAbsent(
+              accountId,
+              idempotencyKey,
+              channelId.name(),
+              amount,
+              limits.dailyLimit(),
+              limits.perOperationLimit(),
+              consumedAfter,
+              now.toInstant());
+      if (inserted == 0) {
+        // Solo ocurre si otro canal, que usa otro bloqueo, registró la clave mientras tanto.
+        throw new IdempotencyKeyReusedException();
+      }
+    }
+    observation.lowCardinalityKeyValue("decision", "APPROVED");
+    return approval(accountId, channelId, amount, limits, consumedAfter, now);
+  }
+
+  private TransferApprovalResponse replay(
+      TransferApprovalEntity previous,
+      String accountId,
+      Channel channelId,
+      BigDecimal amount,
+      Observation observation) {
+    if (!previous.matches(channelId, amount)) {
+      throw new IdempotencyKeyReusedException();
+    }
+    observation.lowCardinalityKeyValue("decision", "REPLAYED");
+    return approval(
+        accountId,
+        channelId,
+        amount,
+        previous.limits(),
+        previous.getDailyConsumedAfter(),
+        previous.getEvaluatedAt().atZone(clock.getZone()).toOffsetDateTime());
+  }
+
+  private static TransferApprovalResponse approval(
+      String accountId,
+      Channel channelId,
+      BigDecimal amount,
+      TransferLimits limits,
+      BigDecimal consumedAfter,
+      OffsetDateTime evaluatedAt) {
     return new TransferApprovalResponse(
         TransferApprovalResponse.Status.APPROVED,
         accountId,
@@ -152,7 +223,7 @@ public class TransferLimitService {
         limits.perOperationLimit(),
         consumedAfter,
         limits.remaining(consumedAfter),
-        now);
+        evaluatedAt);
   }
 
   private static ChannelLimitsResponse toResponse(ChannelUsage usage) {

@@ -84,8 +84,12 @@ paths:
       description: >
         Se aprueba solo si el monto no excede el limite por operacion y el consumo del dia mas
         el monto no excede el limite diario; la igualdad exacta aprueba. Un rechazo no consume
-        limite. No es idempotente: repetir una peticion aprobada vuelve a consumir.
+        limite. Con Idempotency-Key, repetir una peticion aprobada devuelve la respuesta original
+        sin volver a consumir; sin la cabecera, vuelve a consumir. Un rechazo no se guarda: al
+        repetirlo se evalua de nuevo.
       operationId: validateTransfer
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -94,7 +98,9 @@ paths:
               $ref: "#/components/schemas/TransferValidationRequest"
       responses:
         "200":
-          description: Transferencia aprobada y consumo registrado.
+          description: >
+            Transferencia aprobada y consumo registrado, o la respuesta original si la
+            Idempotency-Key ya se habia aprobado con el mismo canal y monto.
           content:
             application/json:
               schema:
@@ -107,6 +113,14 @@ paths:
           $ref: "#/components/responses/MethodNotAllowed"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "409":
+          description: >
+            La Idempotency-Key ya se uso en la cuenta con otro canal o monto
+            (errorCode IDEMPOTENCY_KEY_REUSED). No consume limite.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           description: Transferencia rechazada por exceder un limite. No consume limite.
           content:
@@ -144,7 +158,18 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/AccountId"
-  responses:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        Identifica la transferencia dentro de la cuenta para reintentar sin duplicar el consumo.
+        Usa un valor nuevo por transferencia, como un UUID. Si es invalida, errors[].field es
+        idempotencyKey.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{1,64}$"
+        example: 0d9f7c1e-6a51-4c0e-9f0b-2f5f3a1c7b42
     BadRequest:
       description: Entrada invalida.
       content:
@@ -172,7 +197,8 @@ components:
     InternalError:
       description: >
         Error inesperado. Si ocurre al validar una transferencia, no hay certeza de que el consumo
-        no se haya registrado: consulta los limites antes de reintentar.
+        no se haya registrado: reintenta con la misma
+        Idempotency-Key o, si no la enviaste, consulta antes los limites.
       content:
         application/problem+json:
           schema:

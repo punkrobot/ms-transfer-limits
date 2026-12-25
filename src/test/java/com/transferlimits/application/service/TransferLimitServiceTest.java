@@ -6,6 +6,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -15,6 +16,7 @@ import com.transferlimits.application.dto.ChannelLimitsResponse;
 import com.transferlimits.application.dto.LimitsRequest;
 import com.transferlimits.application.dto.TransferApprovalResponse;
 import com.transferlimits.application.dto.TransferValidationRequest;
+import com.transferlimits.domain.exception.IdempotencyKeyReusedException;
 import com.transferlimits.domain.exception.InvalidLimitsException;
 import com.transferlimits.domain.exception.LimitsNotConfiguredException;
 import com.transferlimits.domain.exception.TransferLimitExceededException;
@@ -26,6 +28,8 @@ import com.transferlimits.infrastructure.persistence.AccountChannelLimitReposito
 import com.transferlimits.infrastructure.persistence.ChannelUsage;
 import com.transferlimits.infrastructure.persistence.DailyConsumptionEntity;
 import com.transferlimits.infrastructure.persistence.DailyConsumptionRepository;
+import com.transferlimits.infrastructure.persistence.TransferApprovalEntity;
+import com.transferlimits.infrastructure.persistence.TransferApprovalRepository;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
@@ -46,6 +50,7 @@ import org.springframework.dao.CannotAcquireLockException;
 class TransferLimitServiceTest {
 
   private static final String ACCOUNT = "acc-1";
+  private static final String KEY = "clave-1";
 
   /** En UTC ya es 11 de marzo; en Ciudad de México todavía es 10. */
   private static final Instant NIGHT = Instant.parse("2026-03-11T05:59:59Z");
@@ -56,6 +61,8 @@ class TransferLimitServiceTest {
       mock(AccountChannelLimitRepository.class);
   private final DailyConsumptionRepository consumptionRepository =
       mock(DailyConsumptionRepository.class);
+  private final TransferApprovalRepository approvalRepository =
+      mock(TransferApprovalRepository.class);
   private final List<Observation.Context> observations = new ArrayList<>();
   private TransferLimitService service;
 
@@ -86,6 +93,94 @@ class TransferLimitServiceTest {
     assertThat(consumption.getConsumedAmount()).isEqualTo("2500.00");
     assertThat(consumption.getOperationsCount()).isEqualTo(1);
     assertObserved("APPROVED", "NONE");
+    verifyNoInteractions(approvalRepository);
+  }
+
+  @Test
+  void aNewKeyIsStoredWithTheApproval() {
+    service = serviceAt(NIGHT.plusNanos(123_456_789));
+    givenLimits("5000.00", "1000.00");
+    givenConsumption(TODAY, "1500.00");
+    when(approvalRepository.insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(1);
+
+    TransferApprovalResponse response = validate("1000", KEY);
+
+    // PostgreSQL guarda microsegundos: la respuesta no promete más precisión de la que repetirá.
+    Instant evaluatedAt = NIGHT.plusNanos(123_456_000);
+    assertThat(response.evaluatedAt().toInstant()).isEqualTo(evaluatedAt);
+    verify(approvalRepository)
+        .insertIfAbsent(
+            ACCOUNT,
+            KEY,
+            "WEB",
+            new BigDecimal("1000.00"),
+            new BigDecimal("5000.00"),
+            new BigDecimal("1000.00"),
+            new BigDecimal("2500.00"),
+            evaluatedAt);
+    assertObserved("APPROVED", "NONE");
+  }
+
+  @Test
+  void repeatingAnApprovalReturnsTheOriginalWithoutConsuming() {
+    // Los límites actuales ya no la aprobarían y la original es del día anterior.
+    givenLimits("1.00", "1.00");
+    givenApproval(Channel.WEB, "1000.00");
+
+    assertThat(validate("1000", KEY))
+        .isEqualTo(
+            new TransferApprovalResponse(
+                TransferApprovalResponse.Status.APPROVED,
+                ACCOUNT,
+                Channel.WEB,
+                new BigDecimal("1000.00"),
+                new BigDecimal("5000.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("2500.00"),
+                new BigDecimal("2500.00"),
+                OffsetDateTime.parse("2026-03-09T23:59:59-06:00")));
+
+    verifyNoInteractions(consumptionRepository);
+    InOrder order = inOrder(limitRepository, approvalRepository);
+    order.verify(limitRepository).findForUpdate(ACCOUNT, Channel.WEB);
+    order.verify(approvalRepository).findByAccountIdAndIdempotencyKey(ACCOUNT, KEY);
+    assertObserved("REPLAYED", "NONE");
+  }
+
+  @Test
+  void aKeyUsedWithAnotherAmountOrChannelFails() {
+    givenLimits("5000.00", "1000.00");
+
+    givenApproval(Channel.WEB, "1000.01");
+    assertThatThrownBy(() -> validate("1000.00", KEY))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+    givenApproval(Channel.BRANCH, "1000.00");
+    assertThatThrownBy(() -> validate("1000.00", KEY))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+
+    verifyNoInteractions(consumptionRepository);
+  }
+
+  @Test
+  void aKeyTakenMeanwhileByAnotherChannelFails() {
+    givenLimits("5000.00", "1000.00");
+    givenConsumption(TODAY, "0.00");
+
+    assertThatThrownBy(() -> validate("1.00", KEY))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+  }
+
+  @Test
+  void aRejectionDoesNotStoreTheKey() {
+    givenLimits("5000.00", "1000.00");
+    givenConsumption(TODAY, "0.00");
+
+    assertThatThrownBy(() -> validate("1000.01", KEY))
+        .isInstanceOf(TransferLimitExceededException.class);
+
+    verify(approvalRepository, never())
+        .insertIfAbsent(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -265,6 +360,7 @@ class TransferLimitServiceTest {
     return new TransferLimitService(
         limitRepository,
         consumptionRepository,
+        approvalRepository,
         new RejectionMessageFormatter(),
         registry,
         Clock.fixed(instant, ZoneId.of("America/Mexico_City")));
@@ -285,8 +381,26 @@ class TransferLimitServiceTest {
   }
 
   private TransferApprovalResponse validate(String amount) {
+    return validate(amount, null);
+  }
+
+  private TransferApprovalResponse validate(String amount, String key) {
     return service.validateTransfer(
-        ACCOUNT, new TransferValidationRequest(Channel.WEB, new BigDecimal(amount)));
+        ACCOUNT, new TransferValidationRequest(Channel.WEB, new BigDecimal(amount)), key);
+  }
+
+  private void givenApproval(Channel channel, String amount) {
+    when(approvalRepository.findByAccountIdAndIdempotencyKey(ACCOUNT, KEY))
+        .thenReturn(
+            Optional.of(
+                new TransferApprovalEntity(
+                    ACCOUNT,
+                    KEY,
+                    channel,
+                    new BigDecimal(amount),
+                    new TransferLimits(new BigDecimal("5000.00"), new BigDecimal("1000.00")),
+                    new BigDecimal("2500.00"),
+                    NIGHT.minusSeconds(86_400))));
   }
 
   private void assertRejected(String amount, RejectionReason reason) {

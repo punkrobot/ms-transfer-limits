@@ -1,5 +1,6 @@
 package com.transferlimits.infrastructure.web;
 
+import com.transferlimits.domain.exception.IdempotencyKeyReusedException;
 import com.transferlimits.domain.exception.InvalidLimitsException;
 import com.transferlimits.domain.exception.LimitsNotConfiguredException;
 import com.transferlimits.domain.exception.TransferLimitExceededException;
@@ -75,6 +76,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   public ResponseEntity<Object> handleNotConfigured(
       LimitsNotConfiguredException ex, WebRequest request) {
     ProblemDetail problem = problem(HttpStatus.NOT_FOUND, "LIMITS_NOT_CONFIGURED", ex.getMessage());
+    return respond(ex, problem, new HttpHeaders(), request);
+  }
+
+  /** Clave de idempotencia usada en otra transferencia: 409. */
+  @ExceptionHandler
+  public ResponseEntity<Object> handleKeyReused(
+      IdempotencyKeyReusedException ex, WebRequest request) {
+    ProblemDetail problem = problem(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED", ex.getMessage());
     return respond(ex, problem, new HttpHeaders(), request);
   }
 

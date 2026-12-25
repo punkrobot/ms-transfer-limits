@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -21,6 +22,7 @@ import com.transferlimits.application.dto.LimitsRequest;
 import com.transferlimits.application.dto.TransferApprovalResponse;
 import com.transferlimits.application.dto.TransferValidationRequest;
 import com.transferlimits.application.service.TransferLimitService;
+import com.transferlimits.domain.exception.IdempotencyKeyReusedException;
 import com.transferlimits.domain.exception.InvalidLimitsException;
 import com.transferlimits.domain.exception.LimitsNotConfiguredException;
 import com.transferlimits.domain.exception.TransferLimitExceededException;
@@ -109,7 +111,7 @@ class TransferLimitControllerTest {
   void validateTransferReturnsTheApproval() throws Exception {
     TransferValidationRequest request =
         new TransferValidationRequest(Channel.WEB, new BigDecimal("1000.00"));
-    when(service.validateTransfer("acc-1", request))
+    when(service.validateTransfer("acc-1", request, null))
         .thenReturn(
             new TransferApprovalResponse(
                 TransferApprovalResponse.Status.APPROVED,
@@ -130,6 +132,40 @@ class TransferLimitControllerTest {
   }
 
   @Test
+  void theIdempotencyKeyReachesTheService() throws Exception {
+    postTransferWithKey("0d9f7c1e-6a51-4c0e-9f0b-2f5f3a1c7b42").andExpect(status().isOk());
+
+    verify(service)
+        .validateTransfer(
+            "acc-1",
+            new TransferValidationRequest(Channel.WEB, new BigDecimal("1.00")),
+            "0d9f7c1e-6a51-4c0e-9f0b-2f5f3a1c7b42");
+  }
+
+  @Test
+  void aReusedIdempotencyKeyIs409() throws Exception {
+    when(service.validateTransfer(any(), any(), any()))
+        .thenThrow(new IdempotencyKeyReusedException());
+
+    expectProblem(postTransferWithKey("clave-1"), 409, "IDEMPOTENCY_KEY_REUSED", VALIDATIONS);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "con espacio", "a,b", "${env:HOME}"})
+  void anInvalidIdempotencyKeyIs400(String key) throws Exception {
+    expectProblem(postTransferWithKey(key), 400, "BAD_REQUEST", VALIDATIONS)
+        .andExpect(jsonPath("$.errors.length()").value(1))
+        .andExpect(jsonPath("$.errors[0].field").value("idempotencyKey"));
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void theIdempotencyKeyAllowsAtMost64Characters() throws Exception {
+    postTransferWithKey("a".repeat(64)).andExpect(status().isOk());
+    postTransferWithKey("a".repeat(65)).andExpect(status().isBadRequest());
+  }
+
+  @Test
   void aRejectionIs422WithItsContext() throws Exception {
     TransferRejection rejection =
         new TransferRejection(
@@ -139,7 +175,7 @@ class TransferLimitControllerTest {
             new BigDecimal("1000.00"),
             new TransferLimits(new BigDecimal("5000.00"), new BigDecimal("1000.00")),
             new BigDecimal("4500.00"));
-    when(service.validateTransfer(any(), any()))
+    when(service.validateTransfer(any(), any(), any()))
         .thenThrow(new TransferLimitExceededException("motivo del rechazo", rejection));
 
     expectProblem(
@@ -307,7 +343,7 @@ class TransferLimitControllerTest {
 
   @Test
   void aLockTimeoutIs503WithRetryAfter() throws Exception {
-    when(service.validateTransfer(any(), any()))
+    when(service.validateTransfer(any(), any(), any()))
         .thenThrow(new CannotAcquireLockException("canceling statement due to lock timeout"));
 
     expectProblem(
@@ -329,7 +365,7 @@ class TransferLimitControllerTest {
 
   @Test
   void aConnectionLostMidTransactionIs503WithRetryAfter() throws Exception {
-    when(service.validateTransfer(any(), any()))
+    when(service.validateTransfer(any(), any(), any()))
         .thenThrow(databaseFailure("Unable to rollback against JDBC Connection"));
 
     expectProblem(
@@ -342,7 +378,7 @@ class TransferLimitControllerTest {
 
   @Test
   void aConnectionLostDuringTheCommitIs500WithoutRetryAfter() throws Exception {
-    when(service.validateTransfer(any(), any()))
+    when(service.validateTransfer(any(), any(), any()))
         .thenAnswer(call -> {
           new CommitAttemptListener().beforeCommit(mock(TransactionExecution.class));
           throw databaseFailure("Unable to rollback against JDBC Connection");
@@ -370,6 +406,14 @@ class TransferLimitControllerTest {
     when(tracer.currentSpan()).thenReturn(null);
 
     mvc.perform(get("/no-existe")).andExpect(jsonPath("$.traceId").value("0".repeat(32)));
+  }
+
+  private ResultActions postTransferWithKey(String key) throws Exception {
+    return mvc.perform(
+        post(VALIDATIONS)
+            .header("Idempotency-Key", key)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"channelId\": \"WEB\", \"amount\": 1.00}"));
   }
 
   private static JpaSystemException databaseFailure(String message) {
