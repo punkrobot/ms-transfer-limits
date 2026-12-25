@@ -186,7 +186,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         classify(problem, status == null ? "HTTP_" + statusCode.value() : status.name());
       }
       if (request instanceof ServletWebRequest servletRequest) {
-        problem.setInstance(URI.create(servletRequest.getRequest().getRequestURI()));
+        problem.setInstance(instanceOf(servletRequest.getRequest().getRequestURI()));
       }
       problem.setProperty("traceId", currentTraceId());
       problem.setProperty("timestamp", OffsetDateTime.now(clock));
@@ -218,6 +218,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     String slug = errorCode.toLowerCase(Locale.ROOT).replace('_', '-');
     problem.setType(URI.create(TYPE_PREFIX + slug));
     problem.setProperty(ERROR_CODE, errorCode);
+  }
+
+  /** Ruta de la petición; la raíz si no es un URI válido, como {@code //}. */
+  private static URI instanceOf(String requestUri) {
+    try {
+      return URI.create(requestUri);
+    } catch (IllegalArgumentException invalid) {
+      return URI.create("/");
+    }
   }
 
   private String currentTraceId() {

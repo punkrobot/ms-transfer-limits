@@ -166,6 +166,20 @@ class TransferLimitControllerTest {
   }
 
   @Test
+  void aPathThatIsNotAValidUriKeepsTheErrorFormat() throws Exception {
+    expectProblem(
+        mvc.perform(
+            get("/no-existe")
+                .with(request -> {
+                  request.setRequestURI("//");
+                  return request;
+                })),
+        404,
+        "NOT_FOUND",
+        "/");
+  }
+
+  @Test
   void incoherentLimitsAre400() throws Exception {
     when(service.putLimits(any(), any(), any())).thenThrow(new InvalidLimitsException());
 

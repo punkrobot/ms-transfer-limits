@@ -146,6 +146,8 @@ request PUT "$API/limits/ATM" '{"dailyLimit": 2.00, "perOperationLimit": 1.00}'
 check_problem "PUT con canal invalido" 400 '.errors[0].field == "channelId"'
 request DELETE "$API/limits"
 check_problem "DELETE no soportado" 405 '.errorCode == "METHOD_NOT_ALLOWED"'
+request GET "$BASE_URL//"
+check_problem "Ruta que no es un URI valido" 404 '.errorCode == "NOT_FOUND"'
 
 # 4. Concurrencia: 20 transferencias de 1000.00 a la vez contra un limite diario de 5000.00, en un
 #    canal nuevo para incluir la carrera por crear la primera fila del dia.
