@@ -281,12 +281,12 @@ ms-transfer-limits/
 ### Fase 3 — CI con "Clean Clone" Automatizado (~1.5 h)
 **Objetivo:** Validar cada push en un entorno limpio Ubuntu idéntico al de un evaluador externo.
 - [x] Crear `.github/workflows/ci.yml` con:
-  1. `quality-gate`: instala Temurin 27 y corre `./scripts/quality-gate.sh`.
+  1. `quality-gate`: instala Corretto 27 y corre `./scripts/quality-gate.sh`.
   2. `docker-clean-clone`: ejecuta `docker build --target test .`, levanta `docker compose up --build -d --wait` y corre `docker compose --profile smoke run --rm smoke`.
 
 **Criterio de salida:** Primer push del esqueleto validado en verde en GitHub Actions.
 
-**Estado:** repositorio creado y primer push hecho. En la primera corrida pasó `docker-clean-clone`; `quality-gate` falló antes de ejecutar el gate porque `api.adoptium.net` estaba fuera de servicio y no se pudo instalar el JDK. El criterio de salida sigue abierto hasta ver los dos jobs en verde.
+**Estado:** repositorio creado y primer push hecho. En la primera corrida pasó `docker-clean-clone`; `quality-gate` falló antes de ejecutar el gate porque `api.adoptium.net` estaba fuera de servicio y no se pudo instalar el JDK. Por eso ese job instala ahora Corretto 27; el de Docker sigue con Temurin. El criterio de salida sigue abierto hasta ver los dos jobs en verde.
 
 ---
 
