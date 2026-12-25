@@ -23,6 +23,8 @@ Para correr pruebas, formato y cobertura sin JDK local: `docker build --target t
 
 Con JDK 27 instalado: `./scripts/quality-gate.sh`
 
+Para comparar el servicio levantado con su contrato: `docker compose --profile contract run --rm contract`. Usa Schemathesis, que genera cientos de peticiones a partir de `openapi.yaml` y valida cada respuesta. En GitHub es el workflow manual **Contrato**.
+
 ## Uso de la API
 
 El contrato completo está en Swagger UI. Estos ejemplos se ejecutaron contra el servicio levantado con Docker Compose.
@@ -195,7 +197,7 @@ ArchUnit declara soporte para los archivos de clase de Java 27 desde la versión
 | `Idempotency-Key` opcional, guardada en la misma transacción que el consumo | El consumo y la clave se confirman juntos o no se confirma ninguno; `UNIQUE` por cuenta y clave resuelve las carreras entre canales | Quien no la envía sigue sin protección ante reintentos |
 | Rechazo con `422` y no `200` con `approved: false` | La petición pide consumir límite y no se cumplió; HTTP lo expresa y el motivo viaja en RFC 9457 | El cliente trata un `4xx` como un resultado normal del negocio |
 | Commons Text con un `Map` y sin sustitución dentro de los valores | Un dato con forma de plantilla, como `${dailyLimit}` o `${script:...}`, se imprime tal cual | Ninguno relevante aquí |
-| OpenAPI como YAML estático | El contrato se escribe antes que el código y es la única fuente | Nada comprueba de forma automática que el código coincida con él |
+| OpenAPI como YAML estático | El contrato se escribe antes que el código y es la única fuente | La comparación con el código es una prueba manual (Schemathesis); el build solo comprueba que las referencias del YAML existan |
 | Sin pruebas de integración en Maven | Lo pide el enunciado | Lo que depende de PostgreSQL solo se verifica en el smoke test |
 | Escaneo de dependencias desactivado | Lo pide el enunciado. Queda en un perfil inactivo: `./mvnw -Psecurity-scan verify` | Una vulnerabilidad nueva en una dependencia no se detecta sola |
 
@@ -272,7 +274,8 @@ El revisor también encontró problemas reales:
 | Verificación | Resultado |
 | :--- | :--- |
 | Quality gate | Pasa, con 97.4% de cobertura de instrucciones solo con pruebas unitarias |
-| Smoke test en Docker | 27 de 27 |
+| Smoke test en Docker | 28 de 28 |
+| Contrato contra el servicio, con Schemathesis | Sin diferencias. En la primera corrida encontró que un `multipart/form-data` mal formado respondía `500`; ahora responde `415` |
 | 10 peticiones simultáneas con la misma `Idempotency-Key` | Una sola consume y las 10 reciben la misma respuesta |
 | 20 transferencias simultáneas de 1000.00 contra un límite diario de 5000.00 | 5 aprobadas, 15 rechazadas y consumo final de exactamente 5000.00 |
 | Bloqueo retenido desde `psql` | `POST` y `PUT` responden `503` con `Retry-After` a los 5 s. Es una prueba manual: no está en el smoke test |
@@ -287,4 +290,5 @@ El revisor también encontró problemas reales:
 - **Los 5 s cuentan por espera, no por petición.** Una petición formada detrás de otra puede encadenar dos esperas; en una prueba, un `PUT` tardó 7.5 s y terminó bien. No afecta la exactitud del límite. El `statement_timeout` corta cada sentencia a los 10 s.
 - **Una cuenta con mucha contención puede ocupar el pool.** Los tiempos máximos acotan la espera de las demás, pero no la evitan. La limitación de peticiones por cuenta corresponde al API gateway.
 - **No hay reversas.** Si una transferencia aprobada falla después, el consumo registrado no se devuelve.
+- **La imagen Docker no se escanea.** El siguiente paso sería un job manual, para que el resultado del CI no dependa de una base de vulnerabilidades que cambia cada día.
 - **Las reglas de capas no las verifica el build**, como se explica en [Arquitectura](#cómo-se-cuidan-estas-reglas-hoy).

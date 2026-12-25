@@ -215,6 +215,7 @@ ms-transfer-limits/
 ### Línea de Corte (Priorización para 36h)
 - **Obligatorio (Core ~24h):** Microservicio completo (Java 27 + Spring Boot 4.2.1 + PostgreSQL 17 + Flyway), concurrencia segura, `Commons Text` endurecido, RFC 9457 total, OpenTelemetry + Jaeger, OpenAPI 3 fuente única, cobertura unitaria >= 90%, harness completo de Claude Code con subagente integrado al gate de push, Docker/Compose portable + smoke test containerizado, CI con validación de contenedores y `README.md` detallado.
 - **Opcional (Solo si sobra tiempo tras cerrar Fase 6):** Cabecera `Idempotency-Key` en `POST /transfer-validations`, job manual (`workflow_dispatch`) con Schemathesis o escaneo de imagen. *(Si no se incluyen, quedan documentados en `README.md` como alcance y siguientes pasos).*
+  - **Estado:** `Idempotency-Key` y el job manual de Schemathesis se agregaron después de cerrar la Fase 6. El escaneo de imagen queda como siguiente paso en `README.md`. Las cifras de las fases (21 verificaciones de humo, 96.9% de cobertura) son las del cierre de cada una; las actuales están en `README.md`.
 
 ---
 
@@ -333,7 +334,7 @@ ms-transfer-limits/
   1. **Ejecución rápida** (`docker compose up --build -d` + `docker compose --profile smoke run --rm --build smoke`, y comando `docker build --target test .` para correr pruebas unitarias sin JDK local; prerrequisito JDK 27 documentado para desarrollo en host).
   2. **Agente utilizado y estrategia paso a paso** (construcción del esqueleto, harness-first antes del dominio, ciclo guiado por skills, revisión con subagente y control de consumo de tokens).
   3. **Arquitectura del Harness** (`CLAUDE.md` para invariantes permanentes, `settings.json`, los 4 skills operativos `/implement-endpoint`, `/close-coverage-gaps`, `/run-smoke` y `/pre-push-review`, subagente `security-quality-reviewer`, y hooks: `PreToolUse` que bloquea con `exit 2`, `SubagentStop` que sella la aprobación y `pre-push` nativo que corre el gate; con evidencia real de bloqueo y la explicación de por qué la revisión va separada del `git push`).
-  4. **Decisiones de Ingeniería (ADRs integrados)** y **Supuestos**: `Commons Text` con `setDisableSubstitutionInValues(true)`, omisión explícita de ITs en Maven y de escaneo de dependencias según enunciado, concurrencia en PostgreSQL con `FOR UPDATE` + `lock_timeout`, semántica `422` RFC 9457, normalización `{accoundId}` -> `{accountId}` y límites conocidos (idempotencia).
+  4. **Decisiones de Ingeniería (ADRs integrados)** y **Supuestos**: `Commons Text` con `setDisableSubstitutionInValues(true)`, omisión explícita de ITs en Maven y de escaneo de dependencias según enunciado, concurrencia en PostgreSQL con `FOR UPDATE` + `lock_timeout`, semántica `422` RFC 9457, normalización `{accoundId}` -> `{accountId}` y límites conocidos.
   5. **Ejemplos `curl`** de los 4 endpoints, respuesta RFC 9457 y consulta de trazas en Jaeger.
 - [x] Ejecutar validación final en un directorio limpio (`/tmp/clean-clone-check`):
   - Clonar desde GitHub, correr `docker build --target test .`, `docker compose up --build -d --wait` y `docker compose --profile smoke run --rm --build smoke` (dos veces seguidas para confirmar idempotencia del smoke test).
