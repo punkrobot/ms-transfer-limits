@@ -6,6 +6,16 @@ spring:
     username: ${DB_USERNAME:transfer_limits}
     # Sin valor por defecto: la credencial llega siempre por variable de entorno.
     password: ${DB_PASSWORD}
+    hikari:
+      # Aplica a toda espera por un bloqueo, tanto al validar como en el PUT. Al vencer: 503.
+      connection-init-sql: SET lock_timeout = '5s'
+  jackson:
+    # El contrato pide montos numericos y canales por nombre: no se aceptan "100" ni ordinales.
+    mapper:
+      allow-coercion-of-scalars: false
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
   jpa:
     open-in-view: false
     hibernate:
