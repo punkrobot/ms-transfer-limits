@@ -116,7 +116,8 @@ paths:
         "409":
           description: >
             La Idempotency-Key ya se uso en la cuenta con otro canal o monto
-            (errorCode IDEMPOTENCY_KEY_REUSED). No consume limite.
+            (errorCode IDEMPOTENCY_KEY_REUSED). No consume limite. Si ese otro canal no tiene
+            limites configurados, la respuesta es 404.
           content:
             application/problem+json:
               schema:
@@ -141,12 +142,18 @@ paths:
         "200":
           description: El servicio y sus dependencias estan disponibles.
           content:
+            application/vnd.spring-boot.actuator.v3+json:
+              schema:
+                $ref: "#/components/schemas/Health"
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
         "503":
           description: El servicio o alguna dependencia no esta disponible.
           content:
+            application/vnd.spring-boot.actuator.v3+json:
+              schema:
+                $ref: "#/components/schemas/Health"
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"

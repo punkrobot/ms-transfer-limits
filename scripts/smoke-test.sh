@@ -149,6 +149,10 @@ request GET "$BASE_URL/api/v1/accounts/acc.invalida/limits"
 check_problem "GET con accountId invalido" 400 '.errors[0].field == "accountId"'
 request PUT "$API/limits/ATM" '{"dailyLimit": 2.00, "perOperationLimit": 1.00}'
 check_problem "PUT con canal invalido" 400 '.errors[0].field == "channelId"'
+code="$(curl -s -o "$work/body" -w '%{http_code}' --max-time 10 -X POST \
+  -H 'Content-Type: multipart/form-data' -d 'x' "$API/transfer-validations" || true)"
+body="$(cat "$work/body")"
+check_json "POST multipart mal formado" 415 '.errorCode == "UNSUPPORTED_MEDIA_TYPE"'
 request DELETE "$API/limits"
 check_problem "DELETE no soportado" 405 '.errorCode == "METHOD_NOT_ALLOWED"'
 request GET "$BASE_URL//"

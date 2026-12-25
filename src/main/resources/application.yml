@@ -28,6 +28,10 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      # La API no recibe archivos: sin esto, un multipart mal formado responde 500 y no 415.
+      enabled: false
   mvc:
     problemdetails:
       enabled: true
