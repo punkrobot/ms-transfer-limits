@@ -148,7 +148,7 @@ Se separan explícitamente las **invariantes estáticas del proyecto** (como el 
 
 ## 3. Estructura Objetivo del Repositorio
 
-> Paquete Java neutro `com.transferlimits` (sin marcas comerciales en un repositorio público) y exclusión local mediante `.git/info/exclude` de los documentos internos del proceso (`jd.md`, `problem.md`), para no publicar sus nombres en el `.gitignore` versionado.
+> Paquete Java neutro `com.transferlimits` (sin marcas comerciales en un repositorio público) y exclusión local mediante `.git/info/exclude` de los documentos de trabajo, para no publicar sus nombres en el `.gitignore` versionado.
 
 ```text
 ms-transfer-limits/
@@ -222,10 +222,10 @@ ms-transfer-limits/
 **Objetivo:** Asegurar JDK 27 en la máquina de desarrollo e inicializar Git limpio.
 - [x] Instalar y activar **JDK 27** (Temurin/OpenJDK 27) en la máquina local y verificar `java -version`.
 - [x] Inicializar repositorio Git (`main`) y `.gitignore` (excluyendo `target/`, `.idea/`, `.vscode/`, `.env`, `.claude/settings.local.json`).
-- [x] Excluir los documentos internos (`jd.md`, `problem.md`) en `.git/info/exclude`, que es local y no se publica.
+- [x] Excluir los documentos de trabajo en `.git/info/exclude`, que es local y no se publica.
 - [x] Tener presente que las Fases 1 y 2 escriben en `.mvn/` y `.claude/`, rutas protegidas de Claude Code: pedirán confirmación, así que se ejecutan en sesión atendida.
 
-**Criterio de salida:** `java -version` reporta `27.x` y `git status` no expone archivos internos de la vacante.
+**Criterio de salida:** `java -version` reporta `27.x` y `git status` no expone documentos de trabajo.
 
 ---
 
@@ -281,12 +281,12 @@ ms-transfer-limits/
 ### Fase 3 — CI con "Clean Clone" Automatizado (~1.5 h)
 **Objetivo:** Validar cada push en un entorno limpio Ubuntu idéntico al de un evaluador externo.
 - [x] Crear `.github/workflows/ci.yml` con:
-  1. `unit-and-quality-gate`: instala Temurin 27 y corre `./scripts/quality-gate.sh`.
-  2. `docker-clean-clone-smoke`: ejecuta `docker build --target test .`, levanta `docker compose up --build -d --wait` y corre `docker compose --profile smoke run --rm smoke`.
+  1. `quality-gate`: instala Temurin 27 y corre `./scripts/quality-gate.sh`.
+  2. `docker-clean-clone`: ejecuta `docker build --target test .`, levanta `docker compose up --build -d --wait` y corre `docker compose --profile smoke run --rm smoke`.
 
 **Criterio de salida:** Primer push del esqueleto validado en verde en GitHub Actions.
 
-**Estado:** repositorio creado y primer push hecho. En la primera corrida pasó `docker-clean-clone-smoke`; `unit-and-quality-gate` falló antes de ejecutar el gate porque `api.adoptium.net` estaba fuera de servicio y no se pudo instalar el JDK. El criterio de salida sigue abierto hasta ver los dos jobs en verde.
+**Estado:** repositorio creado y primer push hecho. En la primera corrida pasó `docker-clean-clone`; `quality-gate` falló antes de ejecutar el gate porque `api.adoptium.net` estaba fuera de servicio y no se pudo instalar el JDK. El criterio de salida sigue abierto hasta ver los dos jobs en verde.
 
 ---
 
@@ -317,7 +317,7 @@ ms-transfer-limits/
   - `TransferLimitControllerTest` (`@WebMvcTest`): validación de `accountId` regex, montos con `<= 0` o `> 2` decimales, canal inválido, JSON corrupto, `405`, `415`, `404`, `422`, `503` con `Retry-After` y `200` contra RFC 9457.
 - [x] Completar `scripts/smoke-test.sh` (ejecutable tanto en host como vía `docker compose --profile smoke run --rm smoke`):
   - Genera `accountId` único por ejecución (`acc-smoke-<timestamp>`).
-  - Verifica `/actuator/health`, `PUT`, `GET`, `POST` aprobado (`200`), `POST` rechazado (`422` RFC 9457 + mensaje Commons Text), `404` y `400` RFC 9457, y que `/openapi/openapi.yaml` y `/swagger-ui.html` respondan. Estos pasos sirven además de calentamiento de la JVM antes de la ráfaga.
+  - Verifica `/actuator/health`, `PUT`, `GET`, `POST` aprobado (`200`), `POST` rechazado (`422` RFC 9457 + mensaje Commons Text), `404` y `400` RFC 9457, y que `/openapi/openapi.yaml` y `/swagger-ui/index.html` respondan. Estos pasos sirven además de calentamiento de la JVM antes de la ráfaga.
   - **Prueba de concurrencia real:** lanza 20 peticiones paralelas de `1000.00` contra `dailyLimit = 5000.00` en cuenta recién creada -> verifica exactamente **5 respuestas `200`**, **15 respuestas `422`**, ningún `503` y `dailyConsumed == 5000.00`. Si aparece un `503`, el script lo reporta como timeout de lock, distinto de una violación del límite.
   - **Verificación real de OpenTelemetry:** consulta la API v3 de Jaeger 2.x (`http://jaeger:16686/api/v3/traces?query.service_name=ms-transfer-limits`, con rango de tiempo) y valida que existan spans registrados. La antigua `/api/traces` ya no existe en Jaeger 2.23.
 
@@ -335,24 +335,26 @@ ms-transfer-limits/
   3. **Arquitectura del Harness** (`CLAUDE.md` para invariantes permanentes, `settings.json`, los 4 skills operativos `/implement-endpoint`, `/close-coverage-gaps`, `/run-smoke` y `/pre-push-review`, subagente `security-quality-reviewer`, y hooks: `PreToolUse` que bloquea con `exit 2`, `SubagentStop` que sella la aprobación y `pre-push` nativo que corre el gate; con evidencia real de bloqueo y la explicación de por qué la revisión va separada del `git push`).
   4. **Decisiones de Ingeniería (ADRs integrados)** y **Supuestos**: `Commons Text` con `setDisableSubstitutionInValues(true)`, omisión explícita de ITs en Maven y de escaneo de dependencias según enunciado, concurrencia en PostgreSQL con `FOR UPDATE` + `lock_timeout`, semántica `422` RFC 9457, normalización `{accoundId}` -> `{accountId}` y límites conocidos (idempotencia).
   5. **Ejemplos `curl`** de los 4 endpoints, respuesta RFC 9457 y consulta de trazas en Jaeger.
-- [ ] Ejecutar validación final en un directorio limpio (`/tmp/clean-clone-check`):
+- [x] Ejecutar validación final en un directorio limpio (`/tmp/clean-clone-check`):
   - Clonar desde GitHub, correr `docker build --target test .`, `docker compose up --build -d --wait` y `docker compose --profile smoke run --rm smoke` (dos veces seguidas para confirmar idempotencia del smoke test).
-  - Verificar que no existan rutas locales absolutas (`/<home>/...`), archivos de la vacante ni secretos en el historial de Git.
+  - Verificar que no existan rutas locales absolutas (`/<home>/...`), documentos de trabajo ni secretos en el historial de Git.
+
+**Estado:** validado con un clon de GitHub en un directorio nuevo: pruebas en Docker, arranque y dos smoke tests seguidos con 21 de 21. El historial no contiene secretos, rutas locales ni documentos de trabajo. Queda abierto ver el CI completo en verde.
 
 ---
 
 ## 5. Checklist Final antes de Compartir el Link
 
-- [ ] `git status` e historial de commits por fase limpios; `jd.md` y `problem.md` fuera del repo público.
-- [ ] Java 27 + Spring Boot 4.2.1 con `./mvnw` funcional y `docker build --target test .` pasando sin exigir Java en el host.
-- [ ] Google Java Style verificado por Spotless (versión fija de `google-java-format`) dentro de `./mvnw verify`.
-- [ ] `Apache Commons Text` 1.15.0 con `setDisableSubstitutionInValues(true)` + test diferencial con `${dailyLimit}`.
-- [ ] Pruebas de integración en Maven omitidas y escaneo de dependencias desactivado (perfil `security-scan` inactivo por defecto) según instrucción explícita, documentado en `README.md`.
-- [ ] Errores de negocio y de framework en RFC 9457 (`application/problem+json`) con `traceId`.
-- [ ] Trazas OpenTelemetry verificadas automáticamente contra la API de Jaeger en el smoke test.
-- [ ] Concurrencia de 20 peticiones paralelas validada contra PostgreSQL 17 real sin exceder el límite diario.
-- [ ] Cobertura unitaria JaCoCo `0.8.16` >= 90% validada en `verify`.
-- [ ] Contrato OpenAPI 3 único servido en Swagger UI (`/swagger-ui.html`).
-- [ ] `CLAUDE.md`, `.claude/settings.json`, los 4 skills, subagente read-only y hooks (`PreToolUse` con `exit 2`, `SubagentStop` que escribe el sello y `pre-push` nativo con el gate) probados y con evidencia en `README.md`.
-- [ ] `git push` fuera de los skills y en `permissions.ask`; el sello de revisión lo escribe un hook, no el agente.
+- [x] `git status` e historial de commits por fase limpios; documentos de trabajo fuera del repositorio.
+- [x] Java 27 + Spring Boot 4.2.1 con `./mvnw` funcional y `docker build --target test .` pasando sin exigir Java en el host.
+- [x] Google Java Style verificado por Spotless (versión fija de `google-java-format`) dentro de `./mvnw verify`.
+- [x] `Apache Commons Text` 1.15.0 con `setDisableSubstitutionInValues(true)` + test diferencial con `${dailyLimit}`.
+- [x] Pruebas de integración en Maven omitidas y escaneo de dependencias desactivado (perfil `security-scan` inactivo por defecto) según instrucción explícita, documentado en `README.md`.
+- [x] Errores de negocio y de framework en RFC 9457 (`application/problem+json`) con `traceId`.
+- [x] Trazas OpenTelemetry verificadas automáticamente contra la API de Jaeger en el smoke test.
+- [x] Concurrencia de 20 peticiones paralelas validada contra PostgreSQL 17 real sin exceder el límite diario.
+- [x] Cobertura unitaria JaCoCo `0.8.16` >= 90% validada en `verify`.
+- [x] Contrato OpenAPI 3 único servido en Swagger UI (`/swagger-ui.html`).
+- [x] `CLAUDE.md`, `.claude/settings.json`, los 4 skills, subagente read-only y hooks (`PreToolUse` con `exit 2`, `SubagentStop` que escribe el sello y `pre-push` nativo con el gate) probados y con evidencia en `README.md`.
+- [x] `git push` fuera de los skills y en `permissions.ask`; el sello de revisión lo escribe un hook, no el agente.
 - [ ] GitHub Actions en verde ejecutando quality gate + smoke test sobre Docker Compose.

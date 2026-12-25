@@ -230,7 +230,9 @@ El agente es **Claude Code**. El plan completo, con el estado de cada fase, est�
 | `post-edit-format.sh` | Tras editar un `.java` | Aplica Google Java Style a ese archivo |
 | `record-review.sh` | Al terminar el revisor | Guarda el SHA aprobado, o borra el sello si no aprobó |
 | `pre-push-guard.sh` | Antes de un comando del agente | Con `exit 2`, bloquea evasiones y pushes sin aprobación |
-| `.githooks/pre-push` | En todo `git push` | Exige árbol limpio, solo deja empujar `HEAD` y corre el gate |
+| `.githooks/pre-push` | En cada `git push`, una vez activado | Exige árbol limpio, solo deja empujar `HEAD` y corre el gate |
+
+Claude Code activa el `pre-push` al abrir sesión. Si trabajas sin el agente, actívalo una vez en tu clon: `git config core.hooksPath .githooks`
 
 La revisión y el push van separados a propósito. Un skill es una instrucción, no una barrera; el bloqueo lo hacen los hooks. Y el sello lo escribe un hook, no el agente que quiere empujar.
 
