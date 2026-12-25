@@ -286,38 +286,44 @@ ms-transfer-limits/
 
 **Criterio de salida:** Primer push del esqueleto validado en verde en GitHub Actions.
 
-**Estado:** workflow escrito y versionado, con las acciones fijadas por hash de commit. El criterio de salida sigue abierto: falta crear el repositorio en GitHub y hacer el primer push, que requiere antes la corrida real de `/pre-push-review`.
+**Estado:** repositorio creado y primer push hecho. En la primera corrida pasó `docker-clean-clone-smoke`; `unit-and-quality-gate` falló antes de ejecutar el gate porque `api.adoptium.net` estaba fuera de servicio y no se pudo instalar el JDK. El criterio de salida sigue abierto hasta ver los dos jobs en verde.
 
 ---
 
 ### Fase 4 — Contrato OpenAPI 3, Dominio, Concurrencia y RFC 9457 (~8 h)
 **Objetivo:** Implementar el 100% de las capacidades funcionales siguiendo los skills del harness.
-- [ ] Definir contrato único `src/main/resources/static/openapi/openapi.yaml` (4 endpoints, esquemas monetarios, códigos `200`/`400`/`404`/`405`/`415`/`422`/`503`/`500`, con los de error en `application/problem+json`), sustituyendo el YAML mínimo de la Fase 1 que Swagger UI ya muestra.
-- [ ] Implementar dominio y `RejectionMessageFormatter` (`commons-text 1.15.0` con `setDisableSubstitutionInValues(true)`, `setEnableUndefinedVariableException(true)` y `setEnableSubstitutionInVariables(false)`).
-- [ ] Implementar capa de persistencia PostgreSQL:
+- [x] Definir contrato único `src/main/resources/static/openapi/openapi.yaml` (4 endpoints, esquemas monetarios, códigos `200`/`400`/`404`/`405`/`415`/`422`/`503`/`500`, con los de error en `application/problem+json`), sustituyendo el YAML mínimo de la Fase 1 que Swagger UI ya muestra.
+- [x] Implementar dominio y `RejectionMessageFormatter` (`commons-text 1.15.0` con `setDisableSubstitutionInValues(true)`, `setEnableUndefinedVariableException(true)` y `setEnableSubstitutionInVariables(false)`).
+- [x] Implementar capa de persistencia PostgreSQL:
   - `V1__init_schema.sql` definitiva con `NUMERIC(19, 2)`, constraints `CHECK` y `UNIQUE`.
-  - Repositorio de límites con `@Lock(LockModeType.PESSIMISTIC_WRITE)` + `@QueryHints` `jakarta.persistence.lock.timeout = 5000` y upsert nativo `ON CONFLICT (account_id, channel_id) DO UPDATE`.
+  - Repositorio de límites con `@Lock(LockModeType.PESSIMISTIC_WRITE)` y upsert nativo `ON CONFLICT (account_id, channel_id) DO UPDATE`.
   - Repositorio de consumo diario con `INSERT ... ON CONFLICT DO NOTHING` y consulta `LEFT JOIN` por `usage_date` en el `ON`.
-- [ ] Implementar `TransferLimitService` (`Clock` en `America/Mexico_City`, spans explícitos OpenTelemetry con atributos `channel`, `decision`, `rejection_reason` sin PII sensible).
-- [ ] Implementar `TransferLimitController` y `GlobalExceptionHandler extends ResponseEntityExceptionHandler` garantizando `application/problem+json` con `traceId` en errores de negocio y del framework (`400`, `404`, `405`, `415`, `422`, `503` con `Retry-After`, `500`).
+- [x] Implementar `TransferLimitService` (`Clock` en `America/Mexico_City`, spans explícitos OpenTelemetry con atributos `channel`, `decision`, `rejection_reason` sin PII sensible).
+- [x] Implementar `TransferLimitController` y `GlobalExceptionHandler extends ResponseEntityExceptionHandler` garantizando `application/problem+json` con `traceId` en errores de negocio y del framework (`400`, `404`, `405`, `415`, `422`, `503` con `Retry-After`, `500`).
 
 **Criterio de salida:** Los 4 endpoints cumplen exactamente `openapi.yaml` y exportan spans a Jaeger.
+
+**Estado al cerrar la fase:**
+- El `lock_timeout` se fija en cada conexión (`connection-init-sql`) y no con un `@QueryHints`, porque el upsert del `PUT` es SQL nativo y también espera por el bloqueo. Comprobado reteniendo la fila desde `psql`: `POST` y `PUT` responden `503` con `Retry-After` a los 5 s.
+- PostgreSQL cuenta el `lock_timeout` por cada espera, no por petición. Una petición formada detrás de otra puede encadenar dos esperas: en la prueba, un `PUT` esperó 7.5 s y terminó en `200`.
 
 ---
 
 ### Fase 5 — Pruebas Unitarias (>= 90%) y Smoke Test de Concurrencia + Trazas (~5 h)
 **Objetivo:** Alcanzar >= 90% de cobertura unitaria real y certificar concurrencia + observabilidad en Docker.
-- [ ] Completar suite unitaria pura (`*Test.java`, sin DB ni H2):
+- [x] Completar suite unitaria pura (`*Test.java`, sin DB ni H2):
   - `RejectionMessageFormatterTest`: plantillas por operación y diario, **test diferencial con `${dailyLimit}` en `accountId`** (que fallaría sin `setDisableSubstitutionInValues(true)`), test de variable indefinida y payloads `${script:...}`, `${env:...}`, `${url:...}`, `${dns:...}`.
   - `TransferLimitServiceTest`: fronteras exactas (`==`), rechazos sin mutar consumo, cambio de día con `Clock` fijo, baja de `dailyLimit` por debajo de lo consumido (`remainingDailyLimit == 0.00`), orden de bloqueo y manejo de `LockTimeout`.
   - `TransferLimitControllerTest` (`@WebMvcTest`): validación de `accountId` regex, montos con `<= 0` o `> 2` decimales, canal inválido, JSON corrupto, `405`, `415`, `404`, `422`, `503` con `Retry-After` y `200` contra RFC 9457.
-- [ ] Completar `scripts/smoke-test.sh` (ejecutable tanto en host como vía `docker compose --profile smoke run --rm smoke`):
+- [x] Completar `scripts/smoke-test.sh` (ejecutable tanto en host como vía `docker compose --profile smoke run --rm smoke`):
   - Genera `accountId` único por ejecución (`acc-smoke-<timestamp>`).
   - Verifica `/actuator/health`, `PUT`, `GET`, `POST` aprobado (`200`), `POST` rechazado (`422` RFC 9457 + mensaje Commons Text), `404` y `400` RFC 9457, y que `/openapi/openapi.yaml` y `/swagger-ui.html` respondan. Estos pasos sirven además de calentamiento de la JVM antes de la ráfaga.
   - **Prueba de concurrencia real:** lanza 20 peticiones paralelas de `1000.00` contra `dailyLimit = 5000.00` en cuenta recién creada -> verifica exactamente **5 respuestas `200`**, **15 respuestas `422`**, ningún `503` y `dailyConsumed == 5000.00`. Si aparece un `503`, el script lo reporta como timeout de lock, distinto de una violación del límite.
   - **Verificación real de OpenTelemetry:** consulta la API v3 de Jaeger 2.x (`http://jaeger:16686/api/v3/traces?query.service_name=ms-transfer-limits`, con rango de tiempo) y valida que existan spans registrados. La antigua `/api/traces` ya no existe en Jaeger 2.23.
 
 **Criterio de salida:** `./scripts/quality-gate.sh` pasa con JaCoCo >= 90% y `docker compose --profile smoke run --rm smoke` pasa al 100% en ejecuciones consecutivas.
+
+**Estado:** smoke test con 21 verificaciones en verde en dos corridas seguidas sobre la misma base, y cobertura del 96.9% en instrucciones. El timeout del bloqueo no está en el smoke test: necesita acceso a PostgreSQL y se comprobó a mano.
 
 ---
 

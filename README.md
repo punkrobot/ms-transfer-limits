@@ -2,7 +2,7 @@
 
 Microservicio que decide si una transferencia puede hacerse según los límites de una cuenta: un límite por operación y un límite diario por canal (app móvil, web y sucursal). Registra el consumo del día y rechaza lo que lo exceda.
 
-> **Estado:** en construcción. Hoy el repositorio contiene el esqueleto del servicio, la base de datos, los contenedores y el harness de Claude Code. Los endpoints de negocio, la estrategia de trabajo con el agente y los ejemplos de uso se agregan a este documento conforme se implementan.
+> **Estado:** los endpoints de límites y de validación de transferencias ya funcionan y están descritos en el contrato OpenAPI. Falta agregar a este documento la estrategia de trabajo con el agente, las decisiones de diseño y los ejemplos de uso.
 
 ## Cómo ejecutarlo
 
