@@ -33,9 +33,11 @@ import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.hibernate.TransactionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,6 +48,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -293,6 +296,33 @@ class TransferLimitControllerTest {
   }
 
   @Test
+  void aConnectionLostMidTransactionIs503WithRetryAfter() throws Exception {
+    when(service.validateTransfer(any(), any()))
+        .thenThrow(databaseFailure("Unable to rollback against JDBC Connection"));
+
+    expectProblem(
+            postTransfer("{\"channelId\": \"WEB\", \"amount\": 1.00}"),
+            503,
+            "SERVICE_UNAVAILABLE",
+            VALIDATIONS)
+        .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
+  }
+
+  @Test
+  void aConnectionLostDuringTheCommitIs500WithoutRetryAfter() throws Exception {
+    when(service.validateTransfer(any(), any()))
+        .thenThrow(databaseFailure("Unable to commit against JDBC Connection"));
+
+    expectProblem(
+            postTransfer("{\"channelId\": \"WEB\", \"amount\": 1.00}"),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            VALIDATIONS)
+        .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER))
+        .andExpect(content().string(not(containsString("JDBC"))));
+  }
+
+  @Test
   void anUnexpectedErrorIs500WithoutInternalDetails() throws Exception {
     when(service.getLimits("acc-1")).thenThrow(new IllegalStateException("dato interno"));
 
@@ -305,6 +335,11 @@ class TransferLimitControllerTest {
     when(tracer.currentSpan()).thenReturn(null);
 
     mvc.perform(get("/no-existe")).andExpect(jsonPath("$.traceId").value("0".repeat(32)));
+  }
+
+  private static JpaSystemException databaseFailure(String message) {
+    return new JpaSystemException(
+        new TransactionException(message, new SQLException("conexión perdida", "08006")));
   }
 
   private ResultActions putLimits(String channel, String body) throws Exception {

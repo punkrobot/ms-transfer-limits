@@ -100,8 +100,8 @@ Todo error de la API trae un `traceId`. Con él se abre la traza en `http://loca
 | `404` | La cuenta o el canal no tiene límites, o la ruta no existe |
 | `405`, `415` | Método o tipo de contenido no soportado |
 | `422` | La transferencia excede un límite |
-| `503` | No se obtuvo a tiempo el bloqueo o una conexión a la base; incluye `Retry-After` |
-| `500` | Error inesperado, sin detalles internos |
+| `503` | No se obtuvo a tiempo el bloqueo o la base, o se perdió la conexión antes de confirmar; incluye `Retry-After` y se puede reintentar |
+| `500` | Error inesperado, sin detalles internos. Incluye perder la conexión durante el `COMMIT`: no se sabe si el consumo quedó registrado, así que no invita a reintentar |
 
 ## Reglas y supuestos
 

@@ -169,13 +169,17 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     InternalError:
-      description: Error inesperado.
+      description: >
+        Error inesperado. Si ocurre al validar una transferencia, no hay certeza de que el consumo
+        no se haya registrado: consulta los limites antes de reintentar.
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
     ServiceUnavailable:
-      description: No se obtuvo el bloqueo o la base de datos a tiempo. Se puede reintentar.
+      description: >
+        No se obtuvo el bloqueo o la base de datos a tiempo, o se perdio la conexion antes de
+        confirmar. No se registro ningun cambio y se puede reintentar.
       headers:
         Retry-After:
           description: Segundos de espera sugeridos antes de reintentar.
