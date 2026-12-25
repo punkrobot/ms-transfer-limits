@@ -329,7 +329,7 @@ ms-transfer-limits/
 
 ### Fase 6 — `README.md`, Evidencia del Harness y Entrega (~3.5 h)
 **Objetivo:** Documentar con claridad ejecutiva y validar la experiencia exacta del evaluador.
-- [ ] Completar `README.md` (ya existe con el arranque rápido y la sección de arquitectura) incluyendo:
+- [x] Completar `README.md` (ya existe con el arranque rápido y la sección de arquitectura) incluyendo:
   1. **Ejecución rápida** (`docker compose up --build -d` + `docker compose --profile smoke run --rm smoke`, y comando `docker build --target test .` para correr pruebas unitarias sin JDK local; prerrequisito JDK 27 documentado para desarrollo en host).
   2. **Agente utilizado y estrategia paso a paso** (construcción del esqueleto, harness-first antes del dominio, ciclo guiado por skills, revisión con subagente y control de consumo de tokens).
   3. **Arquitectura del Harness** (`CLAUDE.md` para invariantes permanentes, `settings.json`, los 4 skills operativos `/implement-endpoint`, `/close-coverage-gaps`, `/run-smoke` y `/pre-push-review`, subagente `security-quality-reviewer`, y hooks: `PreToolUse` que bloquea con `exit 2`, `SubagentStop` que sella la aprobación y `pre-push` nativo que corre el gate; con evidencia real de bloqueo y la explicación de por qué la revisión va separada del `git push`).
