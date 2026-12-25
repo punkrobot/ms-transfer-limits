@@ -136,6 +136,11 @@ check_json "PUT por debajo de lo consumido conserva el consumo" 200 \
 request GET "$API/limits"
 check_json "GET muestra limites y consumo; los rechazos no consumen" 200 \
   '(.limits | length) == 1 and .limits[0].dailyConsumed == 1500'
+if curl -s -o /dev/null -D - --max-time 10 "$API/limits" | grep -qi '^cache-control: no-store'; then
+  ok "Las respuestas de la API no se guardan en cache"
+else
+  ko "Las respuestas de la API no se guardan en cache" "falta Cache-Control: no-store"
+fi
 transfer WEB 0
 check_problem "POST con monto cero" 400 '.errors[0].field == "amount"'
 request PUT "$API/limits/WEB" '{"dailyLimit": 1.00, "perOperationLimit": 2.00}'

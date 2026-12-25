@@ -6,6 +6,7 @@ info:
     Valida transferencias contra los limites por operacion y diarios de una cuenta y registra el
     consumo diario por canal. Los montos estan en MXN con un maximo de 2 decimales y el dia
     operativo se corta en America/Mexico_City. Todos los errores usan RFC 9457.
+    Toda respuesta bajo /api lleva `Cache-Control: no-store`.
 servers:
   - url: /
 paths:

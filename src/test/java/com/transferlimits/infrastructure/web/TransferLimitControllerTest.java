@@ -28,6 +28,7 @@ import com.transferlimits.domain.model.Channel;
 import com.transferlimits.domain.model.RejectionReason;
 import com.transferlimits.domain.model.TransferLimits;
 import com.transferlimits.domain.model.TransferRejection;
+import com.transferlimits.infrastructure.config.CacheControlConfig;
 import com.transferlimits.infrastructure.config.ClockConfig;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
@@ -55,7 +56,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 @WebMvcTest(TransferLimitController.class)
-@Import(ClockConfig.class)
+@Import({ClockConfig.class, CacheControlConfig.class})
 class TransferLimitControllerTest {
 
   private static final String LIMITS = "/api/v1/accounts/acc-1/limits";
@@ -151,6 +152,17 @@ class TransferLimitControllerTest {
         .andExpect(jsonPath("$.limitContext.channelId").value("WEB"))
         .andExpect(content().string(containsString("\"dailyConsumed\":4500.00")))
         .andExpect(content().string(containsString("\"remainingDailyLimit\":500.00")));
+  }
+
+  @Test
+  void apiResponsesAndErrorsAreNeverStored() throws Exception {
+    mvc.perform(get(LIMITS))
+        .andExpect(status().isOk())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    mvc.perform(delete(LIMITS))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    mvc.perform(get("/no-existe")).andExpect(header().doesNotExist(HttpHeaders.CACHE_CONTROL));
   }
 
   @Test
