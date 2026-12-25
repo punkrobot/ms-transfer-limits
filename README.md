@@ -185,6 +185,7 @@ ArchUnit declara soporte para los archivos de clase de Java 27 desde la versión
 | `SELECT ... FOR UPDATE` sobre la fila de límites de la cuenta y el canal | Validar y consumir ocurre bajo un solo bloqueo, así que las transferencias simultáneas no pueden exceder el límite | Las de una misma cuenta y canal se atienden en fila |
 | `INSERT ... ON CONFLICT DO NOTHING` para la fila del día, y upsert en el `PUT` | Dos peticiones que llegan primero a la vez no chocan entre sí | SQL propio de PostgreSQL |
 | `lock_timeout` de 5 s en cada conexión | Cubre también el `PUT`, que es SQL nativo; ninguna espera por un bloqueo es indefinida | El cliente debe reintentar ante un `503` |
+| Máximo 5 s esperando una conexión del pool y 10 s por sentencia (`statement_timeout`) | Con el pool ocupado o una consulta lenta, el cliente recibe un `503` pronto en vez de esperar 30 s o más | Una migración larga debe ampliar su propio `statement_timeout` |
 | Rechazo con `422` y no `200` con `approved: false` | La petición pide consumir límite y no se cumplió; HTTP lo expresa y el motivo viaja en RFC 9457 | El cliente trata un `4xx` como un resultado normal del negocio |
 | Commons Text con un `Map` y sin sustitución dentro de los valores | Un dato con forma de plantilla, como `${dailyLimit}` o `${script:...}`, se imprime tal cual | Ninguno relevante aquí |
 | OpenAPI como YAML estático | El contrato se escribe antes que el código y es la única fuente | Nada comprueba de forma automática que el código coincida con él |
@@ -271,6 +272,7 @@ El revisor también encontró problemas reales:
 **Límites conocidos**
 
 - **No hay idempotencia.** Si el cliente reintenta un `POST` que ya se había aprobado, vuelve a consumir límite. El siguiente paso sería una cabecera `Idempotency-Key`.
-- **Los 5 s cuentan por espera, no por petición.** Una petición formada detrás de otra puede encadenar dos esperas; en una prueba, un `PUT` tardó 7.5 s y terminó bien. No afecta la exactitud del límite.
+- **Los 5 s cuentan por espera, no por petición.** Una petición formada detrás de otra puede encadenar dos esperas; en una prueba, un `PUT` tardó 7.5 s y terminó bien. No afecta la exactitud del límite. El `statement_timeout` corta cada sentencia a los 10 s.
+- **Una cuenta con mucha contención puede ocupar el pool.** Los tiempos máximos acotan la espera de las demás, pero no la evitan. La limitación de peticiones por cuenta corresponde al API gateway.
 - **No hay reversas.** Si una transferencia aprobada falla después, el consumo registrado no se devuelve.
 - **Las reglas de capas no las verifica el build**, como se explica en [Arquitectura](#cómo-se-cuidan-estas-reglas-hoy).
