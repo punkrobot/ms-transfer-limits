@@ -266,11 +266,12 @@ El revisor también encontró problemas reales:
 
 | Verificación | Resultado |
 | :--- | :--- |
-| Quality gate | Pasa, con 97.2% de cobertura de instrucciones solo con pruebas unitarias |
+| Quality gate | Pasa, con 97.3% de cobertura de instrucciones solo con pruebas unitarias |
 | Smoke test en Docker | 24 de 24 |
 | 20 transferencias simultáneas de 1000.00 contra un límite diario de 5000.00 | 5 aprobadas, 15 rechazadas y consumo final de exactamente 5000.00 |
 | Bloqueo retenido desde `psql` | `POST` y `PUT` responden `503` con `Retry-After` a los 5 s. Es una prueba manual: no está en el smoke test |
 | Conexión cortada desde `psql` a mitad de un `POST` | Responde `503` con `Retry-After` y no registra consumo. También es manual |
+| Conexión cortada desde `psql` durante el `COMMIT` | Responde `500` sin `Retry-After`, porque el resultado es incierto. También es manual |
 | Sentencia más lenta que `statement_timeout` | Responde `503` a los 10 s. También es manual |
 
 **Límites conocidos**

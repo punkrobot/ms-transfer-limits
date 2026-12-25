@@ -16,48 +16,34 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 class DatabaseFailuresTest {
 
-  private static final SQLException CONNECTION_LOST = new SQLException("conexión perdida", "08006");
-
   @Test
-  void transientSpringExceptionsAreRetryable() {
-    assertThat(DatabaseFailures.isRetryable(new CannotAcquireLockException("x"))).isTrue();
-    assertThat(DatabaseFailures.isRetryable(new QueryTimeoutException("x"))).isTrue();
-    assertThat(DatabaseFailures.isRetryable(new DataAccessResourceFailureException("x"))).isTrue();
-    assertThat(DatabaseFailures.isRetryable(new CannotCreateTransactionException("x"))).isTrue();
+  void transientSpringExceptionsAreRecognized() {
+    assertThat(DatabaseFailures.isTransient(new CannotAcquireLockException("x"))).isTrue();
+    assertThat(DatabaseFailures.isTransient(new QueryTimeoutException("x"))).isTrue();
+    assertThat(DatabaseFailures.isTransient(new DataAccessResourceFailureException("x"))).isTrue();
+    assertThat(DatabaseFailures.isTransient(new CannotCreateTransactionException("x"))).isTrue();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"08006", "57P01", "57014", "53300"})
-  void aTransientSqlStateInTheCauseIsRetryable(String sqlState) {
-    assertThat(DatabaseFailures.isRetryable(jpa(new SQLException("x", sqlState)))).isTrue();
+  void aTransientSqlStateInTheCauseIsTransient(String sqlState) {
+    assertThat(DatabaseFailures.isTransient(jpa(new SQLException("x", sqlState)))).isTrue();
   }
 
   @Test
-  void otherSqlErrorsAreNotRetryable() {
-    assertThat(DatabaseFailures.isRetryable(jpa(new SQLException("x", "42P01")))).isFalse();
-    assertThat(DatabaseFailures.isRetryable(jpa(new SQLException("sin estado")))).isFalse();
-    assertThat(DatabaseFailures.isRetryable(new DataIntegrityViolationException("x"))).isFalse();
+  void otherSqlErrorsAreNotTransient() {
+    assertThat(DatabaseFailures.isTransient(jpa(new SQLException("x", "42P01")))).isFalse();
+    assertThat(DatabaseFailures.isTransient(jpa(new SQLException("sin estado")))).isFalse();
+    assertThat(DatabaseFailures.isTransient(new DataIntegrityViolationException("x"))).isFalse();
   }
 
   @Test
-  void aFailedRollbackIsRetryableBecauseNothingWasCommitted() {
+  void aFailedRollbackIsTransient() {
     TransactionException rollback =
         new TransactionException(
             "Unable to rollback against JDBC Connection", new SQLException("Connection is closed"));
 
-    assertThat(DatabaseFailures.isRetryable(jpa(rollback))).isTrue();
-  }
-
-  @Test
-  void aFailedCommitIsNotRetryableBecauseItsOutcomeIsUnknown() {
-    TransactionException commit =
-        new TransactionException("Unable to commit against JDBC Connection", CONNECTION_LOST);
-
-    assertThat(DatabaseFailures.isRetryable(jpa(commit))).isFalse();
-    assertThat(
-            DatabaseFailures.isRetryable(new DataAccessResourceFailureException("x", jpa(commit))))
-        .isFalse();
-    assertThat(DatabaseFailures.isRetryable(jpa(new TransactionException(null)))).isFalse();
+    assertThat(DatabaseFailures.isTransient(jpa(rollback))).isTrue();
   }
 
   private static JpaSystemException jpa(Exception cause) {

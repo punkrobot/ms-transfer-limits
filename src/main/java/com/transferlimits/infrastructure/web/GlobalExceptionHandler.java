@@ -86,11 +86,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
-   * Fallo de base de datos: 503 si es pasajero y la misma petición puede reintentarse; si no, 500.
+   * Fallo de base de datos: 503 si es pasajero y es seguro que no se confirmó nada; si no, 500.
+   * Tras intentar el COMMIT el resultado es incierto y reintentar podría duplicar el consumo.
    */
   @ExceptionHandler({DataAccessException.class, TransactionException.class})
   public ResponseEntity<Object> handleDatabaseFailure(RuntimeException ex, WebRequest request) {
-    if (!DatabaseFailures.isRetryable(ex)) {
+    if (CommitAttemptListener.wasAttempted(request) || !DatabaseFailures.isTransient(ex)) {
       return handleUnexpected(ex, request);
     }
     LOG.warn("Base de datos ocupada o no disponible: {}", ex.getClass().getSimpleName());

@@ -54,6 +54,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionExecution;
 
 @WebMvcTest(TransferLimitController.class)
 @Import({ClockConfig.class, CacheControlConfig.class})
@@ -342,7 +343,10 @@ class TransferLimitControllerTest {
   @Test
   void aConnectionLostDuringTheCommitIs500WithoutRetryAfter() throws Exception {
     when(service.validateTransfer(any(), any()))
-        .thenThrow(databaseFailure("Unable to commit against JDBC Connection"));
+        .thenAnswer(call -> {
+          new CommitAttemptListener().beforeCommit(mock(TransactionExecution.class));
+          throw databaseFailure("Unable to rollback against JDBC Connection");
+        });
 
     expectProblem(
             postTransfer("{\"channelId\": \"WEB\", \"amount\": 1.00}"),
