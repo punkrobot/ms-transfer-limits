@@ -52,7 +52,8 @@ management:
       show-components: always
   tracing:
     sampling:
-      probability: 1.0
+      # Todas por defecto; en un ambiente con mucho trafico conviene bajarlo (0.0 a 1.0).
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
   opentelemetry:
     tracing:
       export:

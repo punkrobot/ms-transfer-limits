@@ -91,6 +91,8 @@ curl localhost:8080/api/v1/accounts/acc-123/limits
 
 Todo error de la API trae un `traceId`. Con él se abre la traza en `http://localhost:16686/trace/<traceId>`. El span `transfer.validation` lleva el canal (`channel`), la decisión (`decision`) y el motivo (`rejection_reason`), sin el número de cuenta ni el monto.
 
+Se registran todas las trazas. Para reducirlas, define `TRACING_SAMPLING_PROBABILITY` entre `0.0` y `1.0`; un error sin muestrear conserva su `traceId`, pero no aparece en Jaeger.
+
 ### Códigos de respuesta
 
 | Código | Cuándo |
